@@ -344,6 +344,9 @@ bevy_bsn = ["bevy_internal/bevy_bsn"]
 # Provides raytraced lighting (experimental)
 bevy_solari = ["bevy_internal/bevy_solari"]
 
+# Provides full compute path tracing via ThreeRT (experimental)
+bevy_threert = ["bevy_internal/bevy_threert"]
+
 # Provides sprite functionality
 bevy_sprite = ["bevy_internal/bevy_sprite"]
 
@@ -1641,6 +1644,18 @@ description = "Test bed for Solari reflections."
 category = "3D Rendering"
 wasm = false
 hidden = true
+
+[[example]]
+name = "threert"
+path = "examples/3d/threert.rs"
+doc-scrape-examples = true
+required-features = ["bevy_threert", "free_camera"]
+
+[package.metadata.example.threert]
+name = "ThreeRT"
+description = "Demonstrates real-time compute path tracing with Bevy ThreeRT."
+category = "3D Rendering"
+wasm = false
 
 [[example]]
 name = "spherical_area_lights"

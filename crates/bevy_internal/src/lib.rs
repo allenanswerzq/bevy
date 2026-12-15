@@ -97,6 +97,8 @@ pub use bevy_shader as shader;
 pub use bevy_shape as shape;
 #[cfg(feature = "bevy_solari")]
 pub use bevy_solari as solari;
+#[cfg(feature = "bevy_threert")]
+pub use bevy_threert as threert;
 #[cfg(feature = "bevy_sprite")]
 pub use bevy_sprite as sprite;
 #[cfg(feature = "bevy_sprite_render")]
