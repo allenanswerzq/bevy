@@ -99,6 +99,10 @@ pub use bevy_shape as shape;
 pub use bevy_solari as solari;
 #[cfg(feature = "bevy_threert")]
 pub use bevy_threert as threert;
+#[cfg(feature = "bevy_threejs")]
+pub use bevy_threejs as threejs;
+#[cfg(feature = "bevy_canvas2d")]
+pub use bevy_canvas2d as canvas2d;
 #[cfg(feature = "bevy_sprite")]
 pub use bevy_sprite as sprite;
 #[cfg(feature = "bevy_sprite_render")]

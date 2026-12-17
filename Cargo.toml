@@ -4,7 +4,8 @@ version = "0.20.0-dev"
 edition = "2024"
 categories = ["game-engines", "graphics", "gui", "rendering"]
 description = "A refreshingly simple data-driven game engine and app framework"
-exclude = ["assets/", "tools/", ".github/", "crates/", "examples/wasm/assets/"]
+exclude = [
+  "tools/compare","assets/", "tools/", ".github/", "crates/", "examples/wasm/assets/"]
 homepage = "https://bevy.org"
 keywords = ["game", "engine", "gamedev", "graphics", "bevy"]
 license = "MIT OR Apache-2.0"
@@ -45,6 +46,7 @@ members = [
   "errors",
 ]
 exclude = [
+  "tools/compare",
   # Integration tests are not part of the workspace
   "tests-integration",
   # Fuzz testing crates
@@ -346,6 +348,12 @@ bevy_solari = ["bevy_internal/bevy_solari"]
 
 # Provides full compute path tracing via ThreeRT (experimental)
 bevy_threert = ["bevy_internal/bevy_threert"]
+
+# Provides native vanilla three.js r187 WebGPURenderer + TSL support (experimental)
+bevy_threejs = ["bevy_internal/bevy_threejs"]
+
+# Provides pure-Rust HTML5 Canvas 2D rasterization via vello_cpu + parley
+bevy_canvas2d = ["bevy_internal/bevy_canvas2d"]
 
 # Provides sprite functionality
 bevy_sprite = ["bevy_internal/bevy_sprite"]
@@ -1654,6 +1662,18 @@ required-features = ["bevy_threert", "free_camera"]
 [package.metadata.example.threert]
 name = "ThreeRT"
 description = "Demonstrates real-time compute path tracing with Bevy ThreeRT."
+category = "3D Rendering"
+wasm = false
+
+[[example]]
+name = "threejs"
+path = "examples/3d/threejs.rs"
+doc-scrape-examples = true
+required-features = ["bevy_threejs"]
+
+[package.metadata.example.threejs]
+name = "Three.js r187"
+description = "Demonstrates running unmodified vanilla three.js r187 (WebGPURenderer + TSL) inside Bevy."
 category = "3D Rendering"
 wasm = false
 

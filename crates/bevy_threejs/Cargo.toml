@@ -1,0 +1,66 @@
+[package]
+name = "bevy_threejs"
+version = "0.20.0-dev"
+edition = "2024"
+description = "Run unmodified vanilla three.js (r187 WebGPURenderer + TSL, and optional ThreeRT hardware path tracing) natively inside Bevy on its shared wgpu device"
+homepage = "https://bevy.org"
+repository = "https://github.com/bevyengine/bevy"
+license = "MIT OR Apache-2.0"
+keywords = ["bevy", "threejs", "webgpu"]
+
+[dependencies]
+# bevy
+bevy_app = { path = "../bevy_app", version = "0.20.0-dev" }
+bevy_camera = { path = "../bevy_camera", version = "0.20.0-dev" }
+bevy_canvas2d = { path = "../bevy_canvas2d", version = "0.20.0-dev" }
+bevy_core_pipeline = { path = "../bevy_core_pipeline", version = "0.20.0-dev" }
+bevy_ecs = { path = "../bevy_ecs", version = "0.20.0-dev" }
+bevy_input = { path = "../bevy_input", version = "0.20.0-dev" }
+bevy_math = { path = "../bevy_math", version = "0.20.0-dev" }
+bevy_platform = { path = "../bevy_platform", version = "0.20.0-dev", default-features = false, features = ["std"] }
+bevy_reflect = { path = "../bevy_reflect", version = "0.20.0-dev" }
+bevy_render = { path = "../bevy_render", version = "0.20.0-dev" }
+bevy_time = { path = "../bevy_time", version = "0.20.0-dev" }
+bevy_window = { path = "../bevy_window", version = "0.20.0-dev" }
+
+# JS runtime, image decoding & WebGPU binding
+bytemuck = { version = "1", features = ["derive"] }
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif", "bmp"] }
+rquickjs = { version = "0.14", default-features = false, features = ["std", "loader"] }
+serde = "1"
+serde_json = "1"
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+wgpu = { version = "30", default-features = false }
+
+# Optional ThreeRT hardware path-tracing bridge (__engine -> LiveCore)
+threert-render = { git = "https://github.com/allenanswerzq/ThreeRT.git", branch = "bevy-threert", default-features = false, optional = true }
+
+[features]
+default = []
+threert = ["dep:threert-render"]
+
+[dev-dependencies]
+anyhow = "1"
+argh = "0.1.12"
+pollster = "0.4"
+tracing-subscriber = "0.3"
+wgpu = "30"
+
+[[example]]
+name = "headless"
+path = "examples/headless.rs"
+
+[[example]]
+name = "compare"
+path = "examples/compare/main.rs"
+
+[[example]]
+name = "capture"
+path = "examples/capture.rs"
+
+[[example]]
+name = "canvas_compare"
+path = "examples/canvas_compare.rs"
+
+[lints]
+workspace = true

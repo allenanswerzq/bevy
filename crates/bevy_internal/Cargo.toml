@@ -295,6 +295,8 @@ bevy_inspector = ["dep:bevy_inspector", "bevy_feathers", "bevy_gizmos"]
 inspector = ["bevy_inspector"]
 bevy_solari = ["dep:bevy_solari", "bevy_pbr"]
 bevy_threert = ["dep:bevy_threert", "bevy_pbr"]
+bevy_threejs = ["dep:bevy_threejs", "bevy_core_pipeline"]
+bevy_canvas2d = ["dep:bevy_canvas2d", "bevy_image"]
 bevy_gizmos = ["dep:bevy_gizmos", "bevy_camera", "bevy_light?/bevy_gizmos"]
 bevy_gizmos_render = ["dep:bevy_gizmos_render", "bevy_gizmos"]
 bevy_gltf = ["dep:bevy_gltf", "bevy_world_serialization", "bevy_pbr?/bevy_gltf"]
@@ -618,6 +620,8 @@ bevy_world_serialization = { path = "../bevy_world_serialization", optional = tr
 bevy_scene = { path = "../bevy_scene", optional = true, version = "0.20.0-dev" }
 bevy_solari = { path = "../bevy_solari", optional = true, version = "0.20.0-dev" }
 bevy_threert = { path = "../bevy_threert", optional = true, version = "0.20.0-dev" }
+bevy_threejs = { path = "../bevy_threejs", optional = true, version = "0.20.0-dev" }
+bevy_canvas2d = { path = "../bevy_canvas2d", optional = true, version = "0.20.0-dev" }
 bevy_sprite = { path = "../bevy_sprite", optional = true, version = "0.20.0-dev" }
 bevy_sprite_render = { path = "../bevy_sprite_render", optional = true, version = "0.20.0-dev" }
 bevy_state = { path = "../bevy_state", optional = true, version = "0.20.0-dev", default-features = false, features = [

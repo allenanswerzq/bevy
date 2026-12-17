@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>$title</title>
+  <style>
+    body { font-family: system-ui, sans-serif; margin: 20px; background: #111318; color: #e8ecf2; }
+    h1 { margin: 0 0 8px; font-size: 22px; }
+    .stats { display: flex; flex-wrap: wrap; gap: 10px; margin: 12px 0 18px; }
+    .pill { padding: 6px 12px; border-radius: 999px; background: #1d222c; font-size: 13px; cursor: pointer; border: 1px solid #2c3342; color: #e8ecf2; }
+    .pill.active { border-color: #6ea8fe; background: #22304a; }
+    .card { background: #171b23; border: 1px solid #262c39; border-radius: 10px; padding: 12px; margin-bottom: 14px; }
+    .card header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; gap: 12px; }
+    .badge { font-size: 12px; padding: 3px 8px; border-radius: 6px; font-family: monospace; }
+    .badge.close { background: #163b28; color: #7ee2a8; }
+    .badge.medium { background: #3f3112; color: #f6cf65; }
+    .badge.far { background: #462020; color: #ff9c9c; }
+    .badge.black, .badge.failed { background: #4a1722; color: #ff8aa1; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: flex-start; }
+    figure { margin: 0; }
+    figure a { display: block; }
+    figure img { width: 400px; height: 250px; display: block; border-radius: 4px; background: #000; border: 1px solid #2b3140; }
+    figcaption { font-size: 12px; color: #9aa4b2; margin-top: 4px; text-align: center; }
+    .errbox { flex: 1; min-width: 300px; padding: 12px; border-radius: 6px; background: #261419; color: #ffb4c2; font-family: monospace; font-size: 12px; white-space: pre-wrap; }
+    details { margin-top: 8px; font-size: 12px; color: #9aa4b2; }
+    pre { background: #0d1016; padding: 8px; border-radius: 6px; overflow-x: auto; color: #c7d0dc; }
+  </style>
+</head>
+<body>
+  <h1>$title</h1>
+  <div>$summary_line</div>
+  <div class="stats">
+    <button class="pill active" onclick="filt('all', this)">All ($total)</button>
+    <button class="pill" onclick="filt('close', this)">&lt;5% diff ($close)</button>
+    <button class="pill" onclick="filt('medium', this)">5-25% diff ($medium)</button>
+    <button class="pill" onclick="filt('far', this)">&gt;=25% diff ($far)</button>
+    <button class="pill" onclick="filt('black', this)">Black ($black)</button>
+    <button class="pill" onclick="filt('failed', this)">Failed ($failed)</button>
+  </div>
+  $cards
+  <script>
+    function filt(bucket, el) {
+      document.querySelectorAll('.pill').forEach((p) => p.classList.remove('active'));
+      el.classList.add('active');
+      document.querySelectorAll('.card').forEach((c) => {
+        c.style.display = (bucket === 'all' || c.dataset.bucket === bucket) ? '' : 'none';
+      });
+    }
+  </script>
+</body>
+</html>
+
