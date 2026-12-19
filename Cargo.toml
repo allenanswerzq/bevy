@@ -344,6 +344,15 @@ bevy_bsn = ["bevy_internal/bevy_bsn"]
 # Provides raytraced lighting (experimental)
 bevy_solari = ["bevy_internal/bevy_solari"]
 
+# Provides sandboxed QuickJS JavaScript and TypeScript runtime support
+bevy_js = ["bevy_internal/bevy_js"]
+
+# Provides pure-Rust HTML5 Canvas 2D rasterization via vello_cpu and parley
+bevy_canvas2d = ["bevy_internal/bevy_canvas2d"]
+
+# Provides native WebGPU (navigator.gpu) for bevy_js over Bevy's shared wgpu device
+bevy_webgpu_js = ["bevy_internal/bevy_webgpu_js"]
+
 # Provides sprite functionality
 bevy_sprite = ["bevy_internal/bevy_sprite"]
 

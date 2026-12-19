@@ -1,0 +1,36 @@
+[package]
+name = "bevy_webgpu_js"
+version = "0.20.0-dev"
+edition = "2024"
+description = "Native WebGPU (navigator.gpu) plugin for Bevy over its shared wgpu 30 device"
+homepage = "https://bevy.org"
+repository = "https://github.com/bevyengine/bevy"
+license = "MIT OR Apache-2.0"
+keywords = ["bevy", "webgpu", "javascript", "threejs", "wgpu"]
+
+[dependencies]
+bevy_app = { path = "../bevy_app", version = "0.20.0-dev" }
+bevy_asset = { path = "../bevy_asset", version = "0.20.0-dev" }
+bevy_camera = { path = "../bevy_camera", version = "0.20.0-dev" }
+bevy_canvas2d = { path = "../bevy_canvas2d", version = "0.20.0-dev" }
+bevy_core_pipeline = { path = "../bevy_core_pipeline", version = "0.20.0-dev" }
+bevy_ecs = { path = "../bevy_ecs", version = "0.20.0-dev" }
+bevy_image = { path = "../bevy_image", version = "0.20.0-dev" }
+bevy_input = { path = "../bevy_input", version = "0.20.0-dev" }
+bevy_js = { path = "../bevy_js", version = "0.20.0-dev" }
+bevy_platform = { path = "../bevy_platform", version = "0.20.0-dev", default-features = false, features = ["std"] }
+bevy_render = { path = "../bevy_render", version = "0.20.0-dev" }
+bevy_time = { path = "../bevy_time", version = "0.20.0-dev" }
+bevy_window = { path = "../bevy_window", version = "0.20.0-dev" }
+
+bytemuck = { version = "1", features = ["derive"] }
+serde_json = "1"
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+wgpu = { version = "30", default-features = false, features = ["wgsl"] }
+
+[dev-dependencies]
+pollster = "0.4"
+wgpu = { version = "30" }
+
+[lints]
+workspace = true

@@ -1,0 +1,29 @@
+[package]
+name = "bevy_canvas2d"
+version = "0.20.0-dev"
+edition = "2024"
+description = "Pure-Rust HTML5 Canvas 2D rasterizer, Parley typography, and Bevy ECS / JS plugin"
+homepage = "https://bevy.org"
+repository = "https://github.com/bevyengine/bevy"
+license = "MIT OR Apache-2.0"
+keywords = ["bevy", "canvas", "2d", "vello", "parley"]
+
+[dependencies]
+bevy_app = { path = "../bevy_app", version = "0.20.0-dev" }
+bevy_asset = { path = "../bevy_asset", version = "0.20.0-dev" }
+bevy_ecs = { path = "../bevy_ecs", version = "0.20.0-dev" }
+bevy_image = { path = "../bevy_image", version = "0.20.0-dev" }
+bevy_js = { path = "../bevy_js", version = "0.20.0-dev" }
+bevy_platform = { path = "../bevy_platform", version = "0.20.0-dev", default-features = false, features = ["std"] }
+bevy_text = { path = "../bevy_text", version = "0.20.0-dev", default-features = false, features = ["system_font_discovery"] }
+
+image = { version = "0.25.2", default-features = false, features = ["png", "jpeg", "webp"] }
+parley = { version = "0.13.0", default-features = false, features = ["std", "system"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+strum = { version = "0.28", default-features = false, features = ["derive"] }
+vello_cpu = { version = "0.4.0", default-features = false, features = ["std", "text", "u8_pipeline"] }
+wgpu-types = { version = "30", default-features = false }
+
+[lints]
+workspace = true

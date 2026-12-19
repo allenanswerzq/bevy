@@ -97,6 +97,12 @@ pub use bevy_shader as shader;
 pub use bevy_shape as shape;
 #[cfg(feature = "bevy_solari")]
 pub use bevy_solari as solari;
+#[cfg(feature = "bevy_js")]
+pub use bevy_js as js;
+#[cfg(feature = "bevy_canvas2d")]
+pub use bevy_canvas2d as canvas2d;
+#[cfg(feature = "bevy_webgpu_js")]
+pub use bevy_webgpu_js as webgpu_js;
 #[cfg(feature = "bevy_sprite")]
 pub use bevy_sprite as sprite;
 #[cfg(feature = "bevy_sprite_render")]
