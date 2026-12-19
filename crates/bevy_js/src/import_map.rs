@@ -248,7 +248,10 @@ pub(crate) fn transpile_if_typescript<'a>(
     name: &str,
     source: &'a str,
 ) -> Result<Cow<'a, str>, String> {
-    if !name.ends_with(".ts") && !name.ends_with(".tsx") {
+    let is_tsx = name.ends_with(".tsx");
+    let is_jsx = name.ends_with(".jsx");
+    let is_ts = name.ends_with(".ts");
+    if !is_ts && !is_tsx && !is_jsx {
         return Ok(Cow::Borrowed(source));
     }
 
@@ -258,25 +261,34 @@ pub(crate) fn transpile_if_typescript<'a>(
         parser::Parser,
         semantic::SemanticBuilder,
         span::SourceType,
-        transformer::{TransformOptions, Transformer},
+        transformer::{JsxRuntime, TransformOptions, Transformer},
     };
 
     let allocator = Allocator::default();
-    let source_type = if name.ends_with(".tsx") {
+    let source_type = if is_tsx {
         SourceType::tsx().with_module(true)
+    } else if is_jsx {
+        SourceType::jsx().with_module(true)
     } else {
         SourceType::ts().with_module(true)
     };
     let parsed = Parser::new(&allocator, source, source_type).parse();
     if let Some(diagnostic) = parsed.diagnostics.first() {
-        return Err(format!("TypeScript parse error in `{name}`: {diagnostic}"));
+        return Err(format!(
+            "TypeScript/JSX parse error in `{name}`: {diagnostic}"
+        ));
     }
     let mut program = parsed.program;
     let scoping = SemanticBuilder::new()
         .build(&program)
         .semantic
         .into_scoping();
-    let options = TransformOptions::default();
+    let mut options = TransformOptions::default();
+    if is_tsx || is_jsx {
+        options.jsx.jsx_plugin = true;
+        options.jsx.runtime = JsxRuntime::Automatic;
+        options.jsx.import_source = Some(String::from("bevy/ui"));
+    }
     let transformed = Transformer::new(&allocator, Path::new(name), &options)
         .build_with_scoping(scoping, &mut program);
     if let Some(diagnostic) = transformed.diagnostics.first() {

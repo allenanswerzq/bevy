@@ -353,6 +353,9 @@ bevy_canvas2d = ["bevy_internal/bevy_canvas2d"]
 # Provides native WebGPU (navigator.gpu) for bevy_js over Bevy's shared wgpu device
 bevy_webgpu_js = ["bevy_internal/bevy_webgpu_js"]
 
+# Provides declarative TSX, signals, and Tailwind UI over bevy_ui and bevy_ui_widgets
+bevy_ui_js = ["bevy_internal/bevy_ui_js"]
+
 # Provides sprite functionality
 bevy_sprite = ["bevy_internal/bevy_sprite"]
 
@@ -6065,3 +6068,47 @@ name = "Clipboard"
 description = "Demonstrates reading and writing text and images with the system clipboard"
 category = "Usage"
 wasm = true
+
+[[package.metadata.example_category]]
+name = "JavaScript"
+description = """
+These examples demonstrate embedding sandboxed JavaScript, TypeScript, HTML5 Canvas 2D,
+WebGPU (`navigator.gpu`), and declarative TSX UI inside Bevy via `bevy_js`, `bevy_canvas2d`,
+`bevy_webgpu_js`, and `bevy_ui_js`.
+"""
+
+[[example]]
+name = "canvas2d"
+path = "examples/js/canvas2d.rs"
+doc-scrape-examples = true
+required-features = ["bevy_canvas2d"]
+
+[package.metadata.example.canvas2d]
+name = "Canvas 2D (JS/TS)"
+description = "Renders an animated HTML5 Canvas 2D scene written in TypeScript into a Bevy Sprite"
+category = "JavaScript"
+wasm = false
+
+[[example]]
+name = "webgpu_js"
+path = "examples/js/webgpu_js.rs"
+doc-scrape-examples = true
+required-features = ["bevy_webgpu_js"]
+
+[package.metadata.example.webgpu_js]
+name = "WebGPU (JS/TS)"
+description = "Runs an animated native WebGPU (navigator.gpu) WGSL shader written in TypeScript via WebGpuCamera"
+category = "JavaScript"
+wasm = false
+
+[[example]]
+name = "tsx_ui"
+path = "examples/js/tsx_ui.rs"
+doc-scrape-examples = true
+required-features = ["bevy_ui_js"]
+
+[package.metadata.example.tsx_ui]
+name = "TSX UI"
+description = "Builds an interactive Bevy UI from declarative TSX, fine-grained signals, and Tailwind utility classes"
+category = "JavaScript"
+wasm = false

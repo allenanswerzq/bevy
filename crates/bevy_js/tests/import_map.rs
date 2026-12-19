@@ -138,3 +138,30 @@ fn longest_prefix_wins_for_nested_mounts() {
 
     let _ = fs::remove_dir_all(&root);
 }
+
+#[test]
+fn compiles_tsx_using_automatic_jsx_runtime() {
+    let import_map = JsImportMap::default().with_module(
+        JsModule::name("bevy/ui/jsx-runtime").source(
+            "export function jsx(type, props) { return { type, props }; } export const jsxs = jsx; export const Fragment = 'Fragment';",
+        ),
+    );
+    let rt =
+        JsRuntime::with_import_map("app.tsx", JsRuntimeSettings::default(), import_map).unwrap();
+    rt.load_module(JsModule::name("app.tsx").source(
+        r#"
+        const View = "View";
+        const tree = <View id="root">hello</View>;
+        export const tag: string = tree.type;
+        export const id: string = tree.props.id;
+        export const child: string = tree.props.children;
+        "#,
+    ))
+    .unwrap();
+    assert_eq!(rt.export::<String>("tag").unwrap().as_deref(), Some("View"));
+    assert_eq!(rt.export::<String>("id").unwrap().as_deref(), Some("root"));
+    assert_eq!(
+        rt.export::<String>("child").unwrap().as_deref(),
+        Some("hello")
+    );
+}

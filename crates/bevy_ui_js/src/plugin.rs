@@ -1,0 +1,637 @@
+//! Bevy ECS plugin ([`UiJsPlugin`]) reconciling [`UiJsOp`] batches onto real
+//! `bevy_ui` and `bevy_ui_widgets` entities under a [`UiJsRoot`] entity.
+
+use alloc::{string::String, sync::Arc, vec::Vec};
+
+use bevy_app::{App, Plugin, PostUpdate, Update};
+use bevy_color::Color;
+use bevy_ecs::{
+    component::Component,
+    entity::Entity,
+    lifecycle::RemovedComponents,
+    observer::On,
+    query::{Changed, With},
+    resource::Resource,
+    schedule::IntoScheduleConfigs,
+    system::{Commands, NonSendMut, Query, Res},
+};
+use bevy_js::{JsAppExt, JsImportMap, JsModule, JsRuntimes, JsSystems};
+use bevy_platform::{collections::HashMap, sync::Mutex};
+use bevy_text::{FontSize, FontWeight, Justify, TextColor, TextFont, TextLayout};
+use bevy_ui::{
+    widget::Text, AlignItems, AlignSelf, BackgroundColor, BorderColor, BorderRadius, Checked,
+    Display, FlexDirection, FlexWrap, GhostNode, InteractionDisabled, JustifyContent, Node,
+    Overflow, OverflowAxis, PositionType, RepeatedGridTrack, UiRect, Val, ZIndex,
+};
+use bevy_ui_widgets::{
+    observe, Activate, Button, ButtonPlugin, Checkbox, CheckboxPlugin, Slider, SliderPlugin,
+    SliderRange, SliderStep, SliderThumb, SliderValue, ValueChange,
+};
+use tracing::error;
+
+use crate::{
+    extension::UiJsExtension,
+    ops::{UiJsEvent, UiJsNodeId, UiJsOp, UiJsTag, UI_JS_ROOT_ID},
+    style::{
+        UiJsAlign, UiJsDisplay, UiJsEdges, UiJsFlexDirection, UiJsJustify, UiJsLength,
+        UiJsOverflow, UiJsPosition, UiJsStyle, UiJsTextAlign,
+    },
+    tailwind::parse_tailwind_classes,
+};
+
+/// Marks a Bevy UI entity (carrying `Node` + [`JsModule`]) as the mount root
+/// for a declarative TSX UI tree driven by [`UiJsPlugin`].
+#[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct UiJsRoot;
+
+/// Thread-safe event inbox forwarding `bevy_ui_widgets` observer events back
+/// into JS handlers on the next [`Update`].
+#[derive(Resource, Clone, Default)]
+struct UiJsEventInbox(Arc<Mutex<Vec<(Entity, UiJsEvent)>>>);
+
+#[derive(Default)]
+struct MountedTree {
+    nodes: HashMap<UiJsNodeId, MountedNode>,
+    /// Ordered child node IDs per parent (`UI_JS_ROOT_ID` for the root entity).
+    children: HashMap<UiJsNodeId, Vec<UiJsNodeId>>,
+    /// Current parent node ID for each attached child node.
+    parents: HashMap<UiJsNodeId, UiJsNodeId>,
+}
+
+impl MountedTree {
+    fn detach(&mut self, child: UiJsNodeId) {
+        if let Some(old_parent) = self.parents.remove(&child)
+            && let Some(siblings) = self.children.get_mut(&old_parent)
+        {
+            siblings.retain(|&id| id != child);
+        }
+    }
+
+    fn attach(
+        &mut self,
+        parent: UiJsNodeId,
+        child: UiJsNodeId,
+        before: Option<UiJsNodeId>,
+    ) -> usize {
+        self.detach(child);
+        let siblings = self.children.entry(parent).or_default();
+        let index = before
+            .and_then(|target| siblings.iter().position(|&id| id == target))
+            .unwrap_or(siblings.len());
+        siblings.insert(index, child);
+        self.parents.insert(child, parent);
+        index
+    }
+
+    /// Removes `id` and any tracked descendants from the maps, returning the
+    /// root entity for `id` (whose Bevy `try_despawn` recursively despawns its
+    /// ECS children).
+    fn remove_subtree(&mut self, id: UiJsNodeId) -> Option<Entity> {
+        self.detach(id);
+        let root = self.nodes.remove(&id).map(|node| node.entity);
+        let mut stack = self.children.remove(&id).unwrap_or_default();
+        while let Some(child_id) = stack.pop() {
+            self.parents.remove(&child_id);
+            self.nodes.remove(&child_id);
+            if let Some(grandchildren) = self.children.remove(&child_id) {
+                stack.extend(grandchildren);
+            }
+        }
+        root
+    }
+}
+
+#[derive(Default)]
+struct AppliedStyleComponents {
+    background_color: bool,
+    border_color: bool,
+    text_color: bool,
+    text_font: bool,
+    text_layout: bool,
+    z_index: bool,
+}
+
+struct MountedNode {
+    entity: Entity,
+    tag: UiJsTag,
+    class_style: UiJsStyle,
+    inline_style: UiJsStyle,
+    applied: AppliedStyleComponents,
+}
+
+#[derive(Default)]
+struct UiJsTrees {
+    roots: HashMap<Entity, MountedTree>,
+}
+
+/// Bevy plugin mounting TSX [`JsModule`]s attached to [`UiJsRoot`] entities
+/// directly onto `bevy_ui` and `bevy_ui_widgets` ECS entities.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct UiJsPlugin;
+
+impl Plugin for UiJsPlugin {
+    fn build(&self, app: &mut App) {
+        if !app.is_plugin_added::<ButtonPlugin>() {
+            app.add_plugins(ButtonPlugin);
+        }
+        if !app.is_plugin_added::<CheckboxPlugin>() {
+            app.add_plugins(CheckboxPlugin);
+        }
+        if !app.is_plugin_added::<SliderPlugin>() {
+            app.add_plugins(SliderPlugin);
+        }
+
+        app.init_resource::<JsImportMap>();
+        UiJsExtension::register_imports(&mut app.world_mut().resource_mut::<JsImportMap>());
+        app.add_js_extension(UiJsExtension);
+
+        app.init_resource::<UiJsEventInbox>();
+        app.world_mut().init_non_send::<UiJsTrees>();
+        app.add_systems(Update, dispatch_ui_js_events.after(JsSystems));
+        app.add_systems(PostUpdate, reconcile_ui_js_trees);
+    }
+}
+
+fn dispatch_ui_js_events(inbox: Res<UiJsEventInbox>, runtimes: NonSendMut<JsRuntimes>) {
+    let events = {
+        let mut guard = inbox
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        core::mem::take(&mut *guard)
+    };
+    for (root_entity, event) in events {
+        let Some(runtime) = runtimes.get(root_entity) else {
+            continue;
+        };
+        if let Err(err) = UiJsExtension::dispatch_event(runtime, &event) {
+            error!(target: "bevy_ui_js", module = %runtime.name(), error = %err, "UI event handler failed");
+        }
+    }
+}
+
+fn reconcile_ui_js_trees(
+    mut commands: Commands,
+    runtimes: NonSendMut<JsRuntimes>,
+    mut trees: NonSendMut<UiJsTrees>,
+    inbox: Res<UiJsEventInbox>,
+    mut removed_roots: RemovedComponents<UiJsRoot>,
+    mut removed_modules: RemovedComponents<JsModule>,
+    reloaded: Query<Entity, (With<UiJsRoot>, Changed<JsModule>)>,
+    roots: Query<Entity, (With<UiJsRoot>, With<JsModule>)>,
+) {
+    // Clean up despawned/removed or hot-reloaded TSX roots before applying fresh ops.
+    for entity in removed_roots
+        .read()
+        .chain(removed_modules.read())
+        .chain(reloaded.iter())
+    {
+        if let Some(old_tree) = trees.roots.remove(&entity) {
+            for (_, node) in old_tree.nodes {
+                if let Ok(mut ec) = commands.get_entity(node.entity) {
+                    ec.try_despawn();
+                }
+            }
+        }
+    }
+
+    for root_entity in &roots {
+        let Some(runtime) = runtimes.get(root_entity) else {
+            continue;
+        };
+        let ops = UiJsExtension::drain_ops(runtime);
+        if ops.is_empty() {
+            continue;
+        }
+        let tree = trees.roots.entry(root_entity).or_default();
+        for op in ops {
+            apply_ui_op(&mut commands, root_entity, tree, &inbox, op);
+        }
+    }
+}
+
+fn apply_ui_op(
+    commands: &mut Commands,
+    root_entity: Entity,
+    tree: &mut MountedTree,
+    inbox: &UiJsEventInbox,
+    op: UiJsOp,
+) {
+    match op {
+        UiJsOp::CreateNode { id, tag } => {
+            let entity = spawn_node_entity(commands, root_entity, id, tag, inbox);
+            tree.nodes.insert(
+                id,
+                MountedNode {
+                    entity,
+                    tag,
+                    class_style: UiJsStyle::default(),
+                    inline_style: UiJsStyle::default(),
+                    applied: AppliedStyleComponents::default(),
+                },
+            );
+        }
+        UiJsOp::RemoveNode { id } => {
+            if let Some(entity) = tree.remove_subtree(id)
+                && let Ok(mut ec) = commands.get_entity(entity)
+            {
+                ec.try_despawn();
+            }
+        }
+        UiJsOp::AppendChild { parent, child } => {
+            let parent_entity = resolve_parent(root_entity, tree, parent);
+            let child_entity = tree.nodes.get(&child).map(|node| node.entity);
+            if let (Some(parent_entity), Some(child_entity)) = (parent_entity, child_entity) {
+                let index = tree.attach(parent, child, None);
+                commands
+                    .entity(parent_entity)
+                    .insert_child(index, child_entity);
+            }
+        }
+        UiJsOp::InsertBefore {
+            parent,
+            child,
+            before,
+        } => {
+            let parent_entity = resolve_parent(root_entity, tree, parent);
+            let child_entity = tree.nodes.get(&child).map(|node| node.entity);
+            if let (Some(parent_entity), Some(child_entity)) = (parent_entity, child_entity) {
+                let index = tree.attach(parent, child, Some(before));
+                commands
+                    .entity(parent_entity)
+                    .insert_child(index, child_entity);
+            }
+        }
+        UiJsOp::SetText { id, text } => {
+            if let Some(node) = tree.nodes.get(&id) {
+                commands.entity(node.entity).insert(Text::new(text));
+            }
+        }
+        UiJsOp::SetClass { id, class_name } => {
+            if let Some(node) = tree.nodes.get_mut(&id) {
+                node.class_style = parse_tailwind_classes(&class_name);
+                apply_merged_style(commands, node);
+            }
+        }
+        UiJsOp::SetStyle { id, style } => {
+            if let Some(node) = tree.nodes.get_mut(&id) {
+                node.inline_style = *style;
+                apply_merged_style(commands, node);
+            }
+        }
+        UiJsOp::SetDisabled { id, disabled } => {
+            if let Some(node) = tree.nodes.get(&id) {
+                let mut ec = commands.entity(node.entity);
+                if disabled {
+                    ec.insert(InteractionDisabled);
+                } else {
+                    ec.remove::<InteractionDisabled>();
+                }
+            }
+        }
+        UiJsOp::SetChecked { id, checked } => {
+            if let Some(node) = tree.nodes.get(&id) {
+                let mut ec = commands.entity(node.entity);
+                if checked {
+                    ec.insert(Checked);
+                } else {
+                    ec.remove::<Checked>();
+                }
+            }
+        }
+        UiJsOp::SetSlider {
+            id,
+            min,
+            max,
+            step,
+            value,
+        } => {
+            if let Some(node) = tree.nodes.get(&id) {
+                let mut ec = commands.entity(node.entity);
+                ec.insert((SliderRange::new(min, max), SliderValue(value)));
+                if let Some(step) = step {
+                    ec.insert(SliderStep(step));
+                } else {
+                    ec.insert(SliderStep::default());
+                }
+            }
+        }
+    }
+}
+
+fn resolve_parent(root_entity: Entity, tree: &MountedTree, parent: UiJsNodeId) -> Option<Entity> {
+    if parent == UI_JS_ROOT_ID {
+        Some(root_entity)
+    } else {
+        tree.nodes.get(&parent).map(|node| node.entity)
+    }
+}
+
+fn spawn_node_entity(
+    commands: &mut Commands,
+    root_entity: Entity,
+    id: UiJsNodeId,
+    tag: UiJsTag,
+    inbox: &UiJsEventInbox,
+) -> Entity {
+    match tag {
+        UiJsTag::Fragment => commands.spawn(GhostNode).id(),
+        UiJsTag::View => commands.spawn(Node::default()).id(),
+        UiJsTag::Text => commands
+            .spawn((Node::default(), Text::new(String::new())))
+            .id(),
+        UiJsTag::Scroll => commands
+            .spawn(Node {
+                overflow: Overflow::scroll_y(),
+                ..Default::default()
+            })
+            .id(),
+        UiJsTag::SliderThumb => commands.spawn((Node::default(), SliderThumb)).id(),
+        UiJsTag::Button => {
+            let events = Arc::clone(&inbox.0);
+            commands
+                .spawn((
+                    Node::default(),
+                    Button,
+                    observe(move |_activate: On<Activate>| {
+                        if let Ok(mut guard) = events.lock() {
+                            guard.push((root_entity, UiJsEvent::Press { id }));
+                        }
+                    }),
+                ))
+                .id()
+        }
+        UiJsTag::Checkbox => {
+            let events = Arc::clone(&inbox.0);
+            commands
+                .spawn((
+                    Node::default(),
+                    Checkbox,
+                    observe(move |change: On<ValueChange<bool>>| {
+                        if let Ok(mut guard) = events.lock() {
+                            guard.push((
+                                root_entity,
+                                UiJsEvent::ChangeBool {
+                                    id,
+                                    value: change.value,
+                                },
+                            ));
+                        }
+                    }),
+                ))
+                .id()
+        }
+        UiJsTag::Slider => {
+            let events = Arc::clone(&inbox.0);
+            commands
+                .spawn((
+                    Node::default(),
+                    Slider::default(),
+                    SliderRange::new(0.0, 1.0),
+                    SliderValue(0.0),
+                    observe(move |change: On<ValueChange<f32>>| {
+                        if let Ok(mut guard) = events.lock() {
+                            guard.push((
+                                root_entity,
+                                UiJsEvent::ChangeNumber {
+                                    id,
+                                    value: change.value,
+                                },
+                            ));
+                        }
+                    }),
+                ))
+                .id()
+        }
+    }
+}
+
+fn apply_merged_style(commands: &mut Commands, node: &mut MountedNode) {
+    if node.tag == UiJsTag::Fragment {
+        return;
+    }
+    let mut style = node.class_style.clone();
+    style.merge(&node.inline_style);
+
+    let mut ui_node = Node::default();
+    if node.tag == UiJsTag::Scroll {
+        ui_node.overflow = Overflow::scroll_y();
+    }
+    if style.hidden == Some(true) {
+        ui_node.display = Display::None;
+    } else if let Some(display) = style.display {
+        ui_node.display = match display {
+            UiJsDisplay::Flex => Display::Flex,
+            UiJsDisplay::Grid => Display::Grid,
+            UiJsDisplay::Block => Display::Block,
+            UiJsDisplay::None => Display::None,
+        };
+    }
+    if let Some(pos) = style.position {
+        ui_node.position_type = match pos {
+            UiJsPosition::Relative => PositionType::Relative,
+            UiJsPosition::Absolute => PositionType::Absolute,
+        };
+    }
+    if let Some(top) = style.inset.top {
+        ui_node.top = to_val(top);
+    }
+    if let Some(right) = style.inset.right {
+        ui_node.right = to_val(right);
+    }
+    if let Some(bottom) = style.inset.bottom {
+        ui_node.bottom = to_val(bottom);
+    }
+    if let Some(left) = style.inset.left {
+        ui_node.left = to_val(left);
+    }
+    if let Some(ox) = style.overflow_x {
+        ui_node.overflow.x = to_overflow_axis(ox);
+    }
+    if let Some(oy) = style.overflow_y {
+        ui_node.overflow.y = to_overflow_axis(oy);
+    }
+    if let Some(cols) = style.grid_columns
+        && cols > 0
+    {
+        ui_node.grid_template_columns = RepeatedGridTrack::flex(cols, 1.0);
+    }
+    if let Some(dir) = style.flex_direction {
+        ui_node.flex_direction = match dir {
+            UiJsFlexDirection::Row => FlexDirection::Row,
+            UiJsFlexDirection::Column => FlexDirection::Column,
+            UiJsFlexDirection::RowReverse => FlexDirection::RowReverse,
+            UiJsFlexDirection::ColumnReverse => FlexDirection::ColumnReverse,
+        };
+    }
+    if let Some(wrap) = style.flex_wrap {
+        ui_node.flex_wrap = if wrap {
+            FlexWrap::Wrap
+        } else {
+            FlexWrap::NoWrap
+        };
+    }
+    if let Some(grow) = style.flex_grow {
+        ui_node.flex_grow = grow;
+    }
+    if let Some(shrink) = style.flex_shrink {
+        ui_node.flex_shrink = shrink;
+    }
+    if let Some(align) = style.align_items {
+        ui_node.align_items = match align {
+            UiJsAlign::Start => AlignItems::FlexStart,
+            UiJsAlign::Center => AlignItems::Center,
+            UiJsAlign::End => AlignItems::FlexEnd,
+            UiJsAlign::Stretch => AlignItems::Stretch,
+            UiJsAlign::Baseline => AlignItems::Baseline,
+        };
+    }
+    if let Some(align) = style.align_self {
+        ui_node.align_self = match align {
+            UiJsAlign::Start => AlignSelf::FlexStart,
+            UiJsAlign::Center => AlignSelf::Center,
+            UiJsAlign::End => AlignSelf::FlexEnd,
+            UiJsAlign::Stretch => AlignSelf::Stretch,
+            UiJsAlign::Baseline => AlignSelf::Baseline,
+        };
+    }
+    if let Some(justify) = style.justify_content {
+        ui_node.justify_content = match justify {
+            UiJsJustify::Start => JustifyContent::FlexStart,
+            UiJsJustify::Center => JustifyContent::Center,
+            UiJsJustify::End => JustifyContent::FlexEnd,
+            UiJsJustify::SpaceBetween => JustifyContent::SpaceBetween,
+            UiJsJustify::SpaceAround => JustifyContent::SpaceAround,
+            UiJsJustify::SpaceEvenly => JustifyContent::SpaceEvenly,
+        };
+    }
+    if let Some(gap) = style.gap {
+        let val = to_val(gap);
+        ui_node.row_gap = val;
+        ui_node.column_gap = val;
+    }
+    if let Some(row_gap) = style.row_gap {
+        ui_node.row_gap = to_val(row_gap);
+    }
+    if let Some(col_gap) = style.column_gap {
+        ui_node.column_gap = to_val(col_gap);
+    }
+    if let Some(w) = style.width {
+        ui_node.width = to_val(w);
+    }
+    if let Some(h) = style.height {
+        ui_node.height = to_val(h);
+    }
+    if let Some(w) = style.min_width {
+        ui_node.min_width = to_val(w);
+    }
+    if let Some(h) = style.min_height {
+        ui_node.min_height = to_val(h);
+    }
+    if let Some(w) = style.max_width {
+        ui_node.max_width = to_val(w);
+    }
+    if let Some(h) = style.max_height {
+        ui_node.max_height = to_val(h);
+    }
+    ui_node.padding = to_rect(&style.padding);
+    ui_node.margin = to_rect(&style.margin);
+    ui_node.border = to_rect(&style.border_width);
+    if let Some(radius) = style.border_radius {
+        ui_node.border_radius = BorderRadius::all(Val::Px(radius));
+    }
+
+    let mut ec = commands.entity(node.entity);
+    ec.insert(ui_node);
+
+    if let Some(z) = style.z_index {
+        ec.insert(ZIndex(z));
+        node.applied.z_index = true;
+    } else if node.applied.z_index {
+        ec.remove::<ZIndex>();
+        node.applied.z_index = false;
+    }
+
+    if let Some(bg) = style.background_color {
+        ec.insert(BackgroundColor(to_color(bg)));
+        node.applied.background_color = true;
+    } else if node.applied.background_color {
+        ec.remove::<BackgroundColor>();
+        node.applied.background_color = false;
+    }
+
+    if let Some(border) = style.border_color {
+        ec.insert(BorderColor::all(to_color(border)));
+        node.applied.border_color = true;
+    } else if node.applied.border_color {
+        ec.remove::<BorderColor>();
+        node.applied.border_color = false;
+    }
+
+    if let Some(color) = style.color {
+        ec.insert(TextColor(to_color(color)));
+        node.applied.text_color = true;
+    } else if node.applied.text_color {
+        ec.insert(TextColor::default());
+        node.applied.text_color = false;
+    }
+
+    if style.font_size.is_some() || style.font_weight.is_some() {
+        let mut font = TextFont::default();
+        if let Some(size) = style.font_size {
+            font.font_size = FontSize::Px(size);
+        }
+        if let Some(weight) = style.font_weight {
+            font.weight = FontWeight(weight);
+        }
+        ec.insert(font);
+        node.applied.text_font = true;
+    } else if node.applied.text_font {
+        ec.insert(TextFont::default());
+        node.applied.text_font = false;
+    }
+
+    if let Some(align) = style.text_align {
+        let justify = match align {
+            UiJsTextAlign::Left => Justify::Left,
+            UiJsTextAlign::Center => Justify::Center,
+            UiJsTextAlign::Right => Justify::Right,
+            UiJsTextAlign::Justify => Justify::Justified,
+        };
+        ec.insert(TextLayout::justify(justify));
+        node.applied.text_layout = true;
+    } else if node.applied.text_layout {
+        ec.insert(TextLayout::default());
+        node.applied.text_layout = false;
+    }
+}
+
+fn to_overflow_axis(ov: UiJsOverflow) -> OverflowAxis {
+    match ov {
+        UiJsOverflow::Visible => OverflowAxis::Visible,
+        UiJsOverflow::Clip => OverflowAxis::Clip,
+        UiJsOverflow::Hidden => OverflowAxis::Hidden,
+        UiJsOverflow::Scroll => OverflowAxis::Scroll,
+    }
+}
+
+fn to_val(len: UiJsLength) -> Val {
+    match len {
+        UiJsLength::Auto => Val::Auto,
+        UiJsLength::Px(px) => Val::Px(px),
+        UiJsLength::Percent(pct) => Val::Percent(pct),
+    }
+}
+
+fn to_rect(edges: &UiJsEdges) -> UiRect {
+    UiRect {
+        top: edges.top.map_or(Val::Px(0.0), to_val),
+        right: edges.right.map_or(Val::Px(0.0), to_val),
+        bottom: edges.bottom.map_or(Val::Px(0.0), to_val),
+        left: edges.left.map_or(Val::Px(0.0), to_val),
+    }
+}
+
+fn to_color(rgba: [f32; 4]) -> Color {
+    Color::srgba(rgba[0], rgba[1], rgba[2], rgba[3])
+}

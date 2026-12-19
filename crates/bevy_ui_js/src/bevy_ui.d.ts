@@ -1,0 +1,153 @@
+// TypeScript declarations for `bevy_ui_js` (`bevy/ui` & `bevy/ui/jsx-runtime`).
+declare module "bevy/ui" {
+  export type Accessor<T> = () => T;
+  export type MaybeReactive<T> = T | Accessor<T>;
+
+  export interface Signal<T> extends Accessor<T> {
+    peek(): T;
+    set(value: T): void;
+    update(fn: (prev: T) => T): void;
+  }
+
+  export interface Memo<T> extends Accessor<T> {
+    peek(): T;
+  }
+
+  export function signal<T>(initial: T): Signal<T>;
+  export function memo<T>(fn: () => T): Memo<T>;
+  export function effect(fn: () => void): () => void;
+  export function batch<T>(fn: () => T): T;
+  export function untrack<T>(fn: () => T): T;
+  export function onCleanup(fn: () => void): void;
+  export function mount(root: () => UiElement): void;
+
+  export type UiLength = number | string;
+  export type UiEdges =
+    | UiLength
+    | { top?: UiLength; right?: UiLength; bottom?: UiLength; left?: UiLength };
+  export type UiOverflow = "visible" | "clip" | "hidden" | "scroll" | "auto";
+
+  export interface UiStyle {
+    display?: "flex" | "grid" | "block" | "none";
+    hidden?: boolean;
+    position?: "relative" | "absolute";
+    inset?: UiEdges;
+    top?: UiLength;
+    right?: UiLength;
+    bottom?: UiLength;
+    left?: UiLength;
+    zIndex?: number;
+    overflow?: UiOverflow;
+    overflowX?: UiOverflow;
+    overflowY?: UiOverflow;
+    gridColumns?: number;
+    flexDirection?: "row" | "column" | "row-reverse" | "column-reverse";
+    flexWrap?: boolean;
+    flexGrow?: number;
+    flexShrink?: number;
+    alignItems?: "start" | "center" | "end" | "stretch" | "baseline";
+    alignSelf?: "start" | "center" | "end" | "stretch" | "baseline";
+    justifyContent?: "start" | "center" | "end" | "space-between" | "space-around" | "space-evenly";
+    gap?: UiLength;
+    rowGap?: UiLength;
+    columnGap?: UiLength;
+    width?: UiLength;
+    height?: UiLength;
+    minWidth?: UiLength;
+    minHeight?: UiLength;
+    maxWidth?: UiLength;
+    maxHeight?: UiLength;
+    padding?: UiEdges;
+    paddingX?: UiLength;
+    paddingY?: UiLength;
+    paddingTop?: UiLength;
+    paddingRight?: UiLength;
+    paddingBottom?: UiLength;
+    paddingLeft?: UiLength;
+    margin?: UiEdges;
+    marginX?: UiLength;
+    marginY?: UiLength;
+    marginTop?: UiLength;
+    marginRight?: UiLength;
+    marginBottom?: UiLength;
+    marginLeft?: UiLength;
+    borderWidth?: UiEdges;
+    borderTopWidth?: UiLength;
+    borderRightWidth?: UiLength;
+    borderBottomWidth?: UiLength;
+    borderLeftWidth?: UiLength;
+    borderRadius?: number;
+    backgroundColor?: string;
+    borderColor?: string;
+    color?: string;
+    fontSize?: number;
+    fontWeight?: number;
+    textAlign?: "left" | "center" | "right" | "justify";
+  }
+
+  export type UiChild =
+    | UiElement
+    | string
+    | number
+    | boolean
+    | null
+    | undefined
+    | Accessor<UiChild>
+    | UiChild[];
+
+  export interface UiElement {
+    readonly __uiElement: true;
+  }
+
+  export interface BaseProps {
+    className?: MaybeReactive<string>;
+    style?: MaybeReactive<UiStyle>;
+    children?: UiChild;
+  }
+
+  export interface ButtonProps extends BaseProps {
+    disabled?: MaybeReactive<boolean>;
+    onPress?: () => void;
+  }
+
+  export interface CheckboxProps extends BaseProps {
+    checked?: MaybeReactive<boolean>;
+    disabled?: MaybeReactive<boolean>;
+    onChange?: (checked: boolean) => void;
+  }
+
+  export interface SliderProps extends BaseProps {
+    min?: MaybeReactive<number>;
+    max?: MaybeReactive<number>;
+    step?: MaybeReactive<number>;
+    value?: MaybeReactive<number>;
+    disabled?: MaybeReactive<boolean>;
+    onChange?: (value: number) => void;
+  }
+
+  export function View(props: BaseProps): UiElement;
+  export function Text(props: BaseProps): UiElement;
+  export function Scroll(props: BaseProps): UiElement;
+  export function Button(props: ButtonProps): UiElement;
+  export function Checkbox(props: CheckboxProps): UiElement;
+  export function Slider(props: SliderProps): UiElement;
+  export function SliderThumb(props: BaseProps): UiElement;
+  export function Show<T = unknown>(props: {
+    when: MaybeReactive<T>;
+    fallback?: UiChild;
+    children: UiChild | ((value: NonNullable<T>) => UiChild);
+  }): UiElement;
+  export function For<T>(props: {
+    each: MaybeReactive<readonly T[]>;
+    key?: keyof T | ((item: T, index: number) => unknown);
+    children: (item: T, index: number) => UiChild;
+  }): UiElement;
+  export function Fragment(props: { children?: UiChild }): UiElement;
+}
+
+declare module "bevy/ui/jsx-runtime" {
+  import type { UiElement } from "bevy/ui";
+  export { Fragment } from "bevy/ui";
+  export function jsx(type: unknown, props: Record<string, unknown>, key?: unknown): UiElement;
+  export function jsxs(type: unknown, props: Record<string, unknown>, key?: unknown): UiElement;
+}
