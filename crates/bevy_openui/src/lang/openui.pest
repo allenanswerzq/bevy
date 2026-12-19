@@ -1,0 +1,92 @@
+// Declarative PEG grammar for OpenUI Lang 1.0 (spec §1.3–§1.6).
+// Whitespace (including newlines inside a single split statement) is skipped
+// automatically between non-atomic rules.
+WHITESPACE = _{ " " | "\t" | "\r" | "\n" }
+
+// ── Lexical atoms ───────────────────────────────────────────────────────────
+
+ident_start    = _{ ASCII_ALPHA | "_" }
+ident_continue = _{ ASCII_ALPHANUMERIC | "_" }
+
+null_lit   = @{ "null" ~ !ident_continue }
+bool_lit   = @{ ("true" | "false") ~ !ident_continue }
+type_ident = @{ ASCII_ALPHA_UPPER ~ ident_continue* }
+ident      = @{ (ASCII_ALPHA_LOWER | "_") ~ ident_continue* }
+state_var  = @{ "$" ~ ident_start ~ ident_continue* }
+func_name  = @{ "@" ~ ident_start ~ ident_continue* }
+
+double_str = @{ "\"" ~ ("\\" ~ ANY | !"\"" ~ ANY)* ~ "\"" }
+single_str = @{ "'" ~ ("\\" ~ ANY | !"'" ~ ANY)* ~ "'" }
+string     = _{ double_str | single_str }
+
+// Exponent consumes optional digits even when dangling (`1e`), matching §1.3.
+number     = @{ ASCII_DIGIT+ ~ ("." ~ ASCII_DIGIT+)? ~ (^"e" ~ ("+" | "-")? ~ ASCII_DIGIT*)? }
+key_number = @{ "-"? ~ number }
+
+// ── Statement & expression grammar (exact 9-level precedence, §1.5–§1.6) ───
+
+lhs_name  = { state_var | type_ident | ident }
+statement = { SOI ~ lhs_name ~ "=" ~ !"=" ~ expr ~ (!EOI ~ ANY)* ~ EOI }
+
+expr = _{ ternary }
+
+ternary    = { or_expr ~ ("?" ~ ternary ~ (":" ~ ternary)?)? }
+or_expr    = { and_expr ~ (or_op ~ and_expr)* }
+and_expr   = { eq_expr ~ (and_op ~ eq_expr)* }
+eq_expr    = { cmp_expr ~ (eq_op ~ cmp_expr)* }
+cmp_expr   = { add_expr ~ (cmp_op ~ add_expr)* }
+add_expr   = { mul_expr ~ (add_op ~ mul_expr)* }
+mul_expr   = { unary_expr ~ (mul_op ~ unary_expr)* }
+unary_expr = { unary_op* ~ postfix }
+
+or_op    = { "||" | "|" }
+and_op   = { "&&" | "&" }
+eq_op    = { "==" | "!=" }
+cmp_op   = { ">=" | "<=" | ">" | "<" }
+add_op   = { "+" | "-" }
+mul_op   = { "*" | "/" | "%" }
+unary_op = { "!" | "-" }
+
+postfix      = { primary ~ (member_op | index_op)* }
+member_op    = { "." ~ key_token }
+index_op     = { "[" ~ expr? ~ "]" }
+
+primary = _{
+    call
+  | array
+  | object
+  | paren_expr
+  | state_assign
+  | null_lit
+  | bool_lit
+  | number
+  | double_str
+  | single_str
+  | state_var
+  | type_ident
+  | ident
+  | bare_func
+}
+
+paren_expr   = { "(" ~ expr? ~ ")" }
+state_assign = { state_var ~ "=" ~ !"=" ~ expr }
+call         = { (type_ident | func_name) ~ "(" ~ args ~ ")" }
+bare_func    = { func_name }
+
+args  = { (expr ~ ","?)* }
+array = { "[" ~ args ~ "]" }
+
+object      = { "{" ~ (obj_entry ~ ","?)* ~ "}" }
+obj_entry   = { key_token ~ (":" ~ expr)? }
+key_token   = {
+    double_str
+  | single_str
+  | key_number
+  | state_var
+  | type_ident
+  | null_lit
+  | bool_lit
+  | ident
+  | fallback_key
+}
+fallback_key = @{ !("}" | ":" | "," | WHITESPACE) ~ ANY }

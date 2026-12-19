@@ -82,7 +82,7 @@ impl WebGpuState {
             }));
             self.staging_cap = cap;
         }
-        while self.staging_bytes.len() % 4 != 0 {
+        while !self.staging_bytes.len().is_multiple_of(4) {
             self.staging_bytes.push(0);
         }
         let staging = self.staging_buf.as_ref().unwrap();
@@ -825,7 +825,7 @@ fn build_native_gpu<'js>(
                         return Ok(());
                     }
                     let mut s = st.borrow_mut();
-                    while s.staging_bytes.len() % 4 != 0 {
+                    while !s.staging_bytes.len().is_multiple_of(4) {
                         s.staging_bytes.push(0);
                     }
                     let src_offset = s.staging_bytes.len() as u64;

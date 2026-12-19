@@ -1,4 +1,4 @@
-//! ECS tests for Step 5B-1: `WebGpuSurface` -> `WebGpuSurfaceImage(Handle<Image>)`.
+//! ECS integration tests for [`WebGpuSurface`] and [`WebGpuCamera`].
 
 use bevy_app::App;
 use bevy_asset::Assets;

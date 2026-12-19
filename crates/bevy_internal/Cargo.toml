@@ -296,6 +296,7 @@ bevy_js = ["dep:bevy_js"]
 bevy_canvas2d = ["dep:bevy_canvas2d", "bevy_js", "bevy_image", "bevy_text"]
 bevy_webgpu_js = ["dep:bevy_webgpu_js", "bevy_canvas2d", "bevy_core_pipeline"]
 bevy_ui_js = ["dep:bevy_ui_js", "bevy_js", "bevy_ui", "bevy_ui_widgets"]
+bevy_openui = ["dep:bevy_openui", "bevy_ui", "bevy_ui_widgets"]
 bevy_gizmos = ["dep:bevy_gizmos", "bevy_camera", "bevy_light?/bevy_gizmos"]
 bevy_gizmos_render = ["dep:bevy_gizmos_render", "bevy_gizmos"]
 bevy_gltf = ["dep:bevy_gltf", "bevy_world_serialization", "bevy_pbr?/bevy_gltf"]
@@ -622,6 +623,7 @@ bevy_js = { path = "../bevy_js", optional = true, version = "0.20.0-dev" }
 bevy_canvas2d = { path = "../bevy_canvas2d", optional = true, version = "0.20.0-dev" }
 bevy_webgpu_js = { path = "../bevy_webgpu_js", optional = true, version = "0.20.0-dev" }
 bevy_ui_js = { path = "../bevy_ui_js", optional = true, version = "0.20.0-dev" }
+bevy_openui = { path = "../bevy_openui", optional = true, version = "0.20.0-dev" }
 bevy_sprite = { path = "../bevy_sprite", optional = true, version = "0.20.0-dev" }
 bevy_sprite_render = { path = "../bevy_sprite_render", optional = true, version = "0.20.0-dev" }
 bevy_state = { path = "../bevy_state", optional = true, version = "0.20.0-dev", default-features = false, features = [

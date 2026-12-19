@@ -356,6 +356,9 @@ bevy_webgpu_js = ["bevy_internal/bevy_webgpu_js"]
 # Provides declarative TSX, signals, and Tailwind UI over bevy_ui and bevy_ui_widgets
 bevy_ui_js = ["bevy_internal/bevy_ui_js"]
 
+# Provides pure-Rust OpenUI Lang 1.0 streaming generative UI over bevy_ui and bevy_ui_widgets
+bevy_openui = ["bevy_internal/bevy_openui"]
+
 # Provides sprite functionality
 bevy_sprite = ["bevy_internal/bevy_sprite"]
 
@@ -6112,3 +6115,15 @@ name = "TSX UI"
 description = "Builds an interactive Bevy UI from declarative TSX, fine-grained signals, and Tailwind utility classes"
 category = "JavaScript"
 wasm = false
+
+[[example]]
+name = "openui_stream"
+path = "examples/ui/openui_stream.rs"
+doc-scrape-examples = true
+required-features = ["bevy_openui"]
+
+[package.metadata.example.openui_stream]
+name = "OpenUI Stream"
+description = "Streams an OpenUI Lang 1.0 interactive dashboard into Bevy UI with live queries and state"
+category = "UI (User Interface)"
+wasm = true

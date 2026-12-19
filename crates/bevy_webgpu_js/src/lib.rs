@@ -1,18 +1,46 @@
-//! Native WebGPU (`navigator.gpu`) for Bevy over its shared `wgpu 30` device
-//! and queue.
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![doc(
+    html_logo_url = "https://bevy.org/assets/icon.png",
+    html_favicon_url = "https://bevy.org/assets/icon.png"
+)]
+
+//! Native WebGPU (`navigator.gpu`) plugin for Bevy over its shared `wgpu`
+//! device and queue.
 //!
-//! - **Packed binary command stream** (`commands.rs`): `GPUCommandEncoder` and
-//!   pass encoders append 32-bit opcodes to a `Uint32Array` in JS and cross
-//!   into Rust once at `encoder.finish()`.
-//! - **Generational resource slab** (`slab.rs`): JS WebGPU objects hold integer
-//!   handles into a Rust slab.
-//! - **Batched uniform staging** (`extension.rs`): `queue.writeBuffer` calls
-//!   accumulate into one staging upload flushed ahead of `queue.submit`.
-//! - **Two Bevy ECS targets** (`components.rs`, `plugin.rs`):
-//!   - [`WebGpuSurface`] -> [`WebGpuSurfaceImage`] (`Handle<Image>`) for
-//!     `bevy_ui::ImageNode`, `Sprite`, or `StandardMaterial` with zero CPU readback.
-//!   - [`WebGpuCamera`] -> fullscreen `Camera3d` `ViewTarget` with Bevy
-//!     pointer/wheel/keyboard input forwarding.
+//! Key capabilities:
+//!
+//! - **Packed binary command stream**: `GPUCommandEncoder` and pass encoders
+//!   append 32-bit opcodes to a `Uint32Array` in JavaScript and cross into Rust
+//!   once at `encoder.finish()`.
+//! - **Generational resource slab**: JavaScript WebGPU handles map to dense
+//!   generational IDs on the Rust side.
+//! - **Batched uniform staging**: `queue.writeBuffer` calls accumulate into a
+//!   single staging upload flushed ahead of `queue.submit`.
+//! - **Two Bevy ECS targets**:
+//!   - [`WebGpuSurface`] maintains a GPU-backed [`WebGpuSurfaceImage`]
+//!     (`Handle<Image>`) usable in `ImageNode`, `Sprite`, or `StandardMaterial`
+//!     with zero CPU readback.
+//!   - [`WebGpuCamera`] renders fullscreen into a [`bevy_camera::Camera3d`]
+//!     `ViewTarget` with pointer, wheel, and keyboard input forwarding.
+//!
+//! # Quick Start
+//!
+//! ```no_run
+//! use bevy_app::{App, Startup};
+//! use bevy_ecs::system::Commands;
+//! use bevy_js::JsModule;
+//! use bevy_webgpu_js::prelude::*;
+//!
+//! fn setup(mut commands: Commands) {
+//!     commands.spawn(WebGpuCamera::new(
+//!         JsModule::name("shader.ts").source("export {};"),
+//!     ));
+//! }
+//!
+//! let mut app = App::new();
+//! app.add_plugins(WebGpuJsPlugin::default())
+//!     .add_systems(Startup, setup);
+//! ```
 
 extern crate alloc;
 

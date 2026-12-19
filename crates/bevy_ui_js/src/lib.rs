@@ -1,12 +1,56 @@
+#![cfg_attr(docsrs, feature(doc_cfg))]
+#![doc(
+    html_logo_url = "https://bevy.org/assets/icon.png",
+    html_favicon_url = "https://bevy.org/assets/icon.png"
+)]
+
 //! Declarative TSX, fine-grained signals, and Tailwind utility styling layered
 //! directly over Bevy's native `bevy_ui` and `bevy_ui_widgets`.
 //!
 //! Designed for clarity and LLM code-generation ergonomics: standard `.tsx`
-//! components (`<View>`, `<Text>`, `<Button>`, `<Slider>`, `<Checkbox>`,
-//! `<Show>`, `<For>`) emit compact [`UiJsOp`] batches instead of diffing a
-//! Virtual DOM, [`parse_tailwind_classes`] compiles Tailwind utilities into
-//! [`UiJsStyle`], and [`UiJsPlugin`] reconciles those ops onto real Bevy ECS
-//! UI entities under a [`UiJsRoot`].
+//! components (`<View>`, `<Text>`, `<Scroll>`, `<Button>`, `<Checkbox>`,
+//! `<Slider>`, `<SliderThumb>`, `<Show>`, `<For>`) emit compact [`UiJsOp`]
+//! batches instead of diffing a Virtual DOM, [`parse_tailwind_classes`]
+//! compiles Tailwind utilities into [`UiJsStyle`], and [`UiJsPlugin`]
+//! reconciles those ops onto real Bevy UI entities under a [`UiJsRoot`].
+//!
+//! # Quick Start
+//!
+//! ```no_run
+//! use bevy_app::{App, Startup};
+//! use bevy_ecs::system::Commands;
+//! use bevy_js::{JsModule, JsPlugin};
+//! use bevy_ui::Node;
+//! use bevy_ui_js::prelude::*;
+//!
+//! fn setup(mut commands: Commands) {
+//!     commands.spawn((
+//!         Node::default(),
+//!         UiJsRoot,
+//!         JsModule::name("app.tsx").source(
+//!             r#"
+//!             import { mount, signal, View, Text, Button } from "bevy/ui";
+//!             function App() {
+//!               const count = signal(0);
+//!               return (
+//!                 <View className="flex flex-col gap-4 p-6 bg-slate-900">
+//!                   <Text className="text-xl font-bold text-white">Count: {count}</Text>
+//!                   <Button onPress={() => count.update((n) => n + 1)}>
+//!                     <Text>+1</Text>
+//!                   </Button>
+//!                 </View>
+//!               );
+//!             }
+//!             mount(App);
+//!             "#,
+//!         ),
+//!     ));
+//! }
+//!
+//! let mut app = App::new();
+//! app.add_plugins((JsPlugin::default(), UiJsPlugin))
+//!     .add_systems(Startup, setup);
+//! ```
 
 extern crate alloc;
 
@@ -21,13 +65,14 @@ pub mod prelude {
     pub use crate::{
         parse_tailwind_classes, UiJsAlign, UiJsDisplay, UiJsEdges, UiJsEvent, UiJsExtension,
         UiJsFlexDirection, UiJsJustify, UiJsLength, UiJsNodeId, UiJsOp, UiJsOverflow, UiJsPlugin,
-        UiJsPosition, UiJsRoot, UiJsStyle, UiJsTag, UiJsTextAlign, UI_JS_ROOT_ID, UI_JS_TYPES_DTS,
+        UiJsPosition, UiJsRoot, UiJsStyle, UiJsSystems, UiJsTag, UiJsTextAlign, UI_JS_ROOT_ID,
+        UI_JS_TYPES_DTS,
     };
 }
 
 pub use extension::{UiJsExtension, UI_JS_TYPES_DTS};
 pub use ops::{UiJsEvent, UiJsNodeId, UiJsOp, UiJsTag, UI_JS_ROOT_ID};
-pub use plugin::{UiJsPlugin, UiJsRoot};
+pub use plugin::{UiJsPlugin, UiJsRoot, UiJsSystems};
 pub use style::{
     UiJsAlign, UiJsDisplay, UiJsEdges, UiJsFlexDirection, UiJsJustify, UiJsLength, UiJsOverflow,
     UiJsPosition, UiJsStyle, UiJsTextAlign,

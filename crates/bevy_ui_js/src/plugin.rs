@@ -12,7 +12,7 @@ use bevy_ecs::{
     observer::On,
     query::{Changed, With},
     resource::Resource,
-    schedule::IntoScheduleConfigs,
+    schedule::{IntoScheduleConfigs, SystemSet},
     system::{Commands, NonSendMut, Query, Res},
 };
 use bevy_js::{JsAppExt, JsImportMap, JsModule, JsRuntimes, JsSystems};
@@ -44,6 +44,10 @@ use crate::{
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct UiJsRoot;
 
+/// System set in [`PostUpdate`] where [`UiJsPlugin`] reconciles queued
+/// [`UiJsOp`] batches onto Bevy UI entities.
+#[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct UiJsSystems;
 /// Thread-safe event inbox forwarding `bevy_ui_widgets` observer events back
 /// into JS handlers on the next [`Update`].
 #[derive(Resource, Clone, Default)]
@@ -148,7 +152,7 @@ impl Plugin for UiJsPlugin {
         app.init_resource::<UiJsEventInbox>();
         app.world_mut().init_non_send::<UiJsTrees>();
         app.add_systems(Update, dispatch_ui_js_events.after(JsSystems));
-        app.add_systems(PostUpdate, reconcile_ui_js_trees);
+        app.add_systems(PostUpdate, reconcile_ui_js_trees.in_set(UiJsSystems));
     }
 }
 

@@ -1,4 +1,4 @@
-//! Headless GPU integration tests for Step 5A of `bevy_webgpu_js`.
+//! Headless GPU integration tests for `bevy_webgpu_js`.
 
 use bevy_canvas2d::Canvas2dJsExtension;
 use bevy_js::{JsModule, JsRuntime, JsRuntimeSettings, JsWebExtension};
