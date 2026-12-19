@@ -1,4 +1,4 @@
-//! Bevy ECS plugin ([`UiJsPlugin`]) reconciling [`UiJsOp`] batches onto real
+//! Bevy ECS plugin ([`JsUiPlugin`]) reconciling [`UiJsOp`] batches onto real
 //! `bevy_ui` and `bevy_ui_widgets` entities under a [`UiJsRoot`] entity.
 
 use alloc::{string::String, sync::Arc, vec::Vec};
@@ -39,12 +39,16 @@ use crate::{
     tailwind::parse_tailwind_classes,
 };
 
-/// Marks a Bevy UI entity (carrying `Node` + [`JsModule`]) as the mount root
-/// for a declarative TSX UI tree driven by [`UiJsPlugin`].
+/// Marks a Bevy UI entity carrying a [`JsModule`] that has mounted a
+/// declarative TSX UI tree via [`JsUiPlugin`].
+///
+/// Optional on spawn: [`JsUiPlugin`] attaches `UiJsRoot` (and a default
+/// `Node` if absent) automatically the first time a [`JsModule`] emits
+/// [`UiJsOp`]s via `mount(...)`.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct UiJsRoot;
 
-/// System set in [`PostUpdate`] where [`UiJsPlugin`] reconciles queued
+/// System set in [`PostUpdate`] where [`JsUiPlugin`] reconciles queued
 /// [`UiJsOp`] batches onto Bevy UI entities.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct UiJsSystems;
@@ -131,9 +135,9 @@ struct UiJsTrees {
 /// Bevy plugin mounting TSX [`JsModule`]s attached to [`UiJsRoot`] entities
 /// directly onto `bevy_ui` and `bevy_ui_widgets` ECS entities.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct UiJsPlugin;
+pub struct JsUiPlugin;
 
-impl Plugin for UiJsPlugin {
+impl Plugin for JsUiPlugin {
     fn build(&self, app: &mut App) {
         if !app.is_plugin_added::<ButtonPlugin>() {
             app.add_plugins(ButtonPlugin);
@@ -179,33 +183,48 @@ fn reconcile_ui_js_trees(
     runtimes: NonSendMut<JsRuntimes>,
     mut trees: NonSendMut<UiJsTrees>,
     inbox: Res<UiJsEventInbox>,
-    mut removed_roots: RemovedComponents<UiJsRoot>,
     mut removed_modules: RemovedComponents<JsModule>,
-    reloaded: Query<Entity, (With<UiJsRoot>, Changed<JsModule>)>,
-    roots: Query<Entity, (With<UiJsRoot>, With<JsModule>)>,
+    reloaded: Query<Entity, Changed<JsModule>>,
+    modules: Query<(Entity, Option<&Node>, Option<&UiJsRoot>), With<JsModule>>,
 ) {
-    // Clean up despawned/removed or hot-reloaded TSX roots before applying fresh ops.
-    for entity in removed_roots
-        .read()
-        .chain(removed_modules.read())
-        .chain(reloaded.iter())
-    {
+    // Clean up despawned, removed, unloaded, or hot-reloaded TSX roots before applying fresh ops.
+    let stale: Vec<Entity> = trees
+        .roots
+        .keys()
+        .copied()
+        .filter(|entity| runtimes.get(*entity).is_none())
+        .collect();
+    for entity in removed_modules.read().chain(reloaded.iter()).chain(stale) {
         if let Some(old_tree) = trees.roots.remove(&entity) {
             for (_, node) in old_tree.nodes {
                 if let Ok(mut ec) = commands.get_entity(node.entity) {
                     ec.try_despawn();
                 }
             }
+            if runtimes.get(entity).is_none()
+                && let Ok(mut ec) = commands.get_entity(entity)
+            {
+                ec.remove::<UiJsRoot>();
+            }
         }
     }
 
-    for root_entity in &roots {
+    for (root_entity, node, ui_root) in &modules {
         let Some(runtime) = runtimes.get(root_entity) else {
             continue;
         };
         let ops = UiJsExtension::drain_ops(runtime);
         if ops.is_empty() {
             continue;
+        }
+        if node.is_none() || ui_root.is_none() {
+            let mut ec = commands.entity(root_entity);
+            if node.is_none() {
+                ec.insert(Node::default());
+            }
+            if ui_root.is_none() {
+                ec.insert(UiJsRoot);
+            }
         }
         let tree = trees.roots.entry(root_entity).or_default();
         for op in ops {

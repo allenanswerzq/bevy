@@ -1,5 +1,5 @@
 //! Builds an interactive Bevy UI from declarative `.tsx`, fine-grained signals,
-//! and Tailwind utility classes via [`UiJsPlugin`].
+//! and Tailwind utility classes via [`JsUiPlugin`].
 //!
 //! Run with:
 //! `cargo run --example tsx_ui --features bevy_ui_js`
@@ -8,7 +8,7 @@ use bevy::{js::prelude::*, prelude::*, ui_js::prelude::*};
 
 fn main() {
     App::new()
-        .add_plugins((DefaultPlugins, JsPlugin::default(), UiJsPlugin))
+        .add_plugins((DefaultPlugins, JsPlugin::default(), JsUiPlugin))
         .add_systems(Startup, setup)
         .run();
 }

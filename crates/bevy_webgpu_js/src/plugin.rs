@@ -302,6 +302,21 @@ struct LoadedWebGpuRuntime {
     slot: RuntimeSlot,
 }
 
+impl Drop for LoadedWebGpuRuntime {
+    fn drop(&mut self) {
+        if let RuntimeSlot::Ready(runtime) = &self.slot
+            && let Err(err) = runtime.call_export::<_, ()>("unload", ())
+        {
+            error!(
+                target: "bevy_webgpu_js",
+                module = %runtime.name(),
+                error = %err,
+                "unload failed"
+            );
+        }
+    }
+}
+
 struct WebGpuRuntimes {
     settings: JsRuntimeSettings,
     entries: HashMap<Entity, LoadedWebGpuRuntime>,

@@ -125,7 +125,17 @@ fn sync_js_canvas2d_images(
     // Track `(state_ptr, version)` so hot-reloaded runtimes always re-upload.
     mut uploaded: Local<HashMap<Entity, (usize, u64)>>,
 ) {
-    uploaded.retain(|entity, _| runtimes.get(*entity).is_some());
+    let stale: Vec<Entity> = uploaded
+        .keys()
+        .copied()
+        .filter(|entity| runtimes.get(*entity).is_none())
+        .collect();
+    for entity in stale {
+        uploaded.remove(&entity);
+        if let Ok(mut ec) = commands.get_entity(entity) {
+            ec.remove::<Canvas2dImage>();
+        }
+    }
 
     for (entity, runtime) in runtimes.iter() {
         let Some(state) = runtime.with_extension_data::<SharedCanvas2dState, _>(Rc::clone) else {

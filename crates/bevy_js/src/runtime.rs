@@ -39,10 +39,12 @@ use core::{
 use std::time::Instant;
 
 use bevy_platform::collections::HashMap;
+use bevy_reflect::TypePath;
 use rquickjs::{
     context::EvalOptions, function::IntoArgs, CatchResultExt, CaughtError, Coerced, Context, Ctx,
     FromJs, Function, Module, Object, Persistent, Runtime, Value,
 };
+use serde::{Deserialize, Serialize};
 use tracing::{debug, error, info, warn};
 
 use crate::{
@@ -72,7 +74,7 @@ const PRELUDE: &str = r#"
 "#;
 
 /// Error returned by [`JsRuntime`] operations.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(TypePath, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum JsError {
     /// Script exceeded its wall-clock time limit and was interrupted by `QuickJS`.
     Timeout(String),

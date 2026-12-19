@@ -8,7 +8,7 @@ use bevy_ui::{
     widget::Text, BackgroundColor, BorderColor, Checked, Display, GhostNode, InteractionDisabled,
     Node, Overflow, PositionType, Val, ZIndex,
 };
-use bevy_ui_js::{UiJsEvent, UiJsExtension, UiJsOp, UiJsPlugin, UiJsRoot, UiJsTag};
+use bevy_ui_js::{JsUiPlugin, UiJsEvent, UiJsExtension, UiJsOp, UiJsRoot, UiJsTag};
 use bevy_ui_widgets::{
     Activate, Button, Checkbox, Slider, SliderRange, SliderThumb, SliderValue, ValueChange,
 };
@@ -85,7 +85,7 @@ fn tsx_signals_emit_minimal_fine_grained_ops() {
 #[test]
 fn ecs_plugin_mounts_tsx_and_updates_bevy_ui_entities_on_button_and_slider_events() {
     let mut app = App::new();
-    app.add_plugins((JsPlugin::default(), UiJsPlugin));
+    app.add_plugins((JsPlugin::default(), JsUiPlugin));
 
     app.world_mut().spawn((
         Node::default(),
@@ -250,7 +250,7 @@ fn glitch_free_memo_batch_untrack_and_peek_avoid_redundant_runs() {
 #[test]
 fn show_preserves_exact_sibling_order_and_skips_redundant_remounts() {
     let mut app = App::new();
-    app.add_plugins((JsPlugin::default(), UiJsPlugin));
+    app.add_plugins((JsPlugin::default(), JsUiPlugin));
 
     let root = app
         .world_mut()
@@ -318,7 +318,7 @@ fn show_preserves_exact_sibling_order_and_skips_redundant_remounts() {
 #[test]
 fn keyed_for_reuses_entities_and_reorders_bevy_children_in_place() {
     let mut app = App::new();
-    app.add_plugins((JsPlugin::default(), UiJsPlugin));
+    app.add_plugins((JsPlugin::default(), JsUiPlugin));
 
     let root = app
         .world_mut()
@@ -422,7 +422,7 @@ fn keyed_for_reuses_entities_and_reorders_bevy_children_in_place() {
 #[test]
 fn scroll_preserves_overflow_and_reactive_style_cleanup_removes_dropped_components() {
     let mut app = App::new();
-    app.add_plugins((JsPlugin::default(), UiJsPlugin));
+    app.add_plugins((JsPlugin::default(), JsUiPlugin));
 
     let root = app
         .world_mut()
@@ -515,7 +515,7 @@ fn scroll_preserves_overflow_and_reactive_style_cleanup_removes_dropped_componen
 #[test]
 fn checkbox_slider_thumb_dynamic_children_and_hot_reload_work_end_to_end() {
     let mut app = App::new();
-    app.add_plugins((JsPlugin::default(), UiJsPlugin));
+    app.add_plugins((JsPlugin::default(), JsUiPlugin));
 
     let root = app
         .world_mut()

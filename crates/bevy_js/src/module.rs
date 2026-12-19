@@ -4,6 +4,8 @@ use alloc::string::String;
 use std::{fs, io, path::Path};
 
 use bevy_ecs::component::Component;
+use bevy_reflect::TypePath;
+use serde::{Deserialize, Serialize};
 
 /// An ES module (name/specifier plus JS or TS source text).
 ///
@@ -16,7 +18,7 @@ use bevy_ecs::component::Component;
 /// mutating `JsModule` hot-reloads the runtime, optional `export function
 /// update(dt)` runs every `Update`, and optional `export function unload()`
 /// runs before reload or removal.
-#[derive(Component, Clone, Debug, PartialEq, Eq)]
+#[derive(Component, TypePath, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JsModule {
     /// Module specifier or filename (e.g., `"scene.js"`, `"app.ts"`), used for
     /// diagnostics, stack traces, TypeScript detection, and relative imports.
@@ -26,15 +28,6 @@ pub struct JsModule {
 }
 
 impl JsModule {
-    /// Creates a [`JsModule`] with `name` and `source`.
-    #[must_use]
-    pub fn new(name: impl Into<String>, source: impl Into<String>) -> Self {
-        Self {
-            name: name.into(),
-            source: source.into(),
-        }
-    }
-
     /// Starts building a [`JsModule`] with `name`; chain [`.source(...)`](Self::source).
     #[must_use]
     pub fn name(name: impl Into<String>) -> Self {

@@ -11,7 +11,7 @@
 //! components (`<View>`, `<Text>`, `<Scroll>`, `<Button>`, `<Checkbox>`,
 //! `<Slider>`, `<SliderThumb>`, `<Show>`, `<For>`) emit compact [`UiJsOp`]
 //! batches instead of diffing a Virtual DOM, [`parse_tailwind_classes`]
-//! compiles Tailwind utilities into [`UiJsStyle`], and [`UiJsPlugin`]
+//! compiles Tailwind utilities into [`UiJsStyle`], and [`JsUiPlugin`]
 //! reconciles those ops onto real Bevy UI entities under a [`UiJsRoot`].
 //!
 //! # Quick Start
@@ -48,7 +48,7 @@
 //! }
 //!
 //! let mut app = App::new();
-//! app.add_plugins((JsPlugin::default(), UiJsPlugin))
+//! app.add_plugins((JsPlugin::default(), JsUiPlugin))
 //!     .add_systems(Startup, setup);
 //! ```
 
@@ -63,16 +63,16 @@ mod tailwind;
 /// Commonly used `bevy_ui_js` types.
 pub mod prelude {
     pub use crate::{
-        parse_tailwind_classes, UiJsAlign, UiJsDisplay, UiJsEdges, UiJsEvent, UiJsExtension,
-        UiJsFlexDirection, UiJsJustify, UiJsLength, UiJsNodeId, UiJsOp, UiJsOverflow, UiJsPlugin,
-        UiJsPosition, UiJsRoot, UiJsStyle, UiJsSystems, UiJsTag, UiJsTextAlign, UI_JS_ROOT_ID,
-        UI_JS_TYPES_DTS,
+        parse_tailwind_classes, JsUiPlugin, UiJsAlign, UiJsDisplay, UiJsEdges, UiJsEvent,
+        UiJsExtension, UiJsFlexDirection, UiJsJustify, UiJsLength, UiJsNodeId, UiJsOp,
+        UiJsOverflow, UiJsPosition, UiJsRoot, UiJsStyle, UiJsSystems, UiJsTag, UiJsTextAlign,
+        UI_JS_ROOT_ID, UI_JS_TYPES_DTS,
     };
 }
 
 pub use extension::{UiJsExtension, UI_JS_TYPES_DTS};
 pub use ops::{UiJsEvent, UiJsNodeId, UiJsOp, UiJsTag, UI_JS_ROOT_ID};
-pub use plugin::{UiJsPlugin, UiJsRoot, UiJsSystems};
+pub use plugin::{JsUiPlugin, UiJsRoot, UiJsSystems};
 pub use style::{
     UiJsAlign, UiJsDisplay, UiJsEdges, UiJsFlexDirection, UiJsJustify, UiJsLength, UiJsOverflow,
     UiJsPosition, UiJsStyle, UiJsTextAlign,

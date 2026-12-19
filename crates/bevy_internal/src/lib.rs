@@ -34,6 +34,8 @@ pub use bevy_bsn as bsn;
 pub use bevy_camera as camera;
 #[cfg(feature = "bevy_camera_controller")]
 pub use bevy_camera_controller as camera_controller;
+#[cfg(feature = "bevy_canvas2d")]
+pub use bevy_canvas2d as canvas2d;
 #[cfg(feature = "bevy_clipboard")]
 pub use bevy_clipboard as clipboard;
 #[cfg(feature = "bevy_color")]
@@ -66,6 +68,8 @@ pub use bevy_input as input;
 pub use bevy_input_focus as input_focus;
 #[cfg(feature = "bevy_inspector")]
 pub use bevy_inspector as inspector;
+#[cfg(feature = "bevy_js")]
+pub use bevy_js as js;
 #[cfg(feature = "bevy_light")]
 pub use bevy_light as light;
 #[cfg(feature = "bevy_log")]
@@ -75,6 +79,8 @@ pub use bevy_material as material;
 pub use bevy_math as math;
 #[cfg(feature = "bevy_mesh")]
 pub use bevy_mesh as mesh;
+#[cfg(feature = "bevy_openui")]
+pub use bevy_openui as openui;
 #[cfg(feature = "bevy_pbr")]
 pub use bevy_pbr as pbr;
 #[cfg(feature = "bevy_picking")]
@@ -97,16 +103,6 @@ pub use bevy_shader as shader;
 pub use bevy_shape as shape;
 #[cfg(feature = "bevy_solari")]
 pub use bevy_solari as solari;
-#[cfg(feature = "bevy_js")]
-pub use bevy_js as js;
-#[cfg(feature = "bevy_canvas2d")]
-pub use bevy_canvas2d as canvas2d;
-#[cfg(feature = "bevy_webgpu_js")]
-pub use bevy_webgpu_js as webgpu_js;
-#[cfg(feature = "bevy_ui_js")]
-pub use bevy_ui_js as ui_js;
-#[cfg(feature = "bevy_openui")]
-pub use bevy_openui as openui;
 #[cfg(feature = "bevy_sprite")]
 pub use bevy_sprite as sprite;
 #[cfg(feature = "bevy_sprite_render")]
@@ -120,11 +116,15 @@ pub use bevy_time as time;
 pub use bevy_transform as transform;
 #[cfg(feature = "bevy_ui")]
 pub use bevy_ui as ui;
+#[cfg(feature = "bevy_ui_js")]
+pub use bevy_ui_js as ui_js;
 #[cfg(feature = "bevy_ui_render")]
 pub use bevy_ui_render as ui_render;
 #[cfg(feature = "bevy_ui_widgets")]
 pub use bevy_ui_widgets as ui_widgets;
 pub use bevy_utils as utils;
+#[cfg(feature = "bevy_webgpu_js")]
+pub use bevy_webgpu_js as webgpu_js;
 #[cfg(feature = "bevy_window")]
 pub use bevy_window as window;
 #[cfg(feature = "bevy_winit")]

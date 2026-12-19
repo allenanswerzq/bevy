@@ -13,7 +13,9 @@ use bevy_ecs::{
     system::{Commands, NonSendMut, Query, Res},
 };
 use bevy_platform::collections::HashMap;
+use bevy_reflect::TypePath;
 use bevy_time::Time;
+use serde::{Deserialize, Serialize};
 use tracing::{error, warn};
 
 use crate::{
@@ -27,7 +29,7 @@ use crate::{
 pub struct JsSystems;
 
 /// Attached to a [`JsModule`] entity when loading or ticking its runtime fails.
-#[derive(Component, Clone, Debug, PartialEq, Eq)]
+#[derive(Component, TypePath, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct JsModuleError(pub JsError);
 
 struct LoadedModule {
@@ -94,10 +96,33 @@ impl JsRuntimes {
         self.modules.remove(&entity).is_some()
     }
 
+    /// Calls `unload()` (if exported) and drops the live [`JsRuntime`] for
+    /// `entity`, returning `true` if one was loaded.
+    pub fn unload(&mut self, entity: Entity) -> bool {
+        let Some(loaded) = self.modules.remove(&entity) else {
+            return false;
+        };
+        loaded.unload();
+        true
+    }
+
     /// Returns `true` when no module runtimes are loaded.
     #[must_use]
     pub fn is_empty(&self) -> bool {
         self.modules.is_empty()
+    }
+
+    /// Returns `true` when any loaded module exports an `update(dt)` function.
+    #[must_use]
+    pub fn has_any_update(&self) -> bool {
+        self.modules.values().any(|loaded| loaded.has_update)
+    }
+
+    /// Calls `unload()` on every loaded module and drops all runtimes.
+    pub fn unload_all(&mut self) {
+        for (_, loaded) in self.modules.drain() {
+            loaded.unload();
+        }
     }
 
     fn load(&self, module: &JsModule, import_map: &JsImportMap) -> JsResult<LoadedModule> {

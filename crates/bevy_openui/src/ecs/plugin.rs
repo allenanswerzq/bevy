@@ -13,9 +13,11 @@ use bevy_ecs::{
     system::{Commands, NonSendMut, Query, Res},
 };
 use bevy_platform::collections::HashMap;
+use bevy_reflect::TypePath;
 use bevy_ui::Node;
 use bevy_ui_widgets::{ButtonPlugin, CheckboxPlugin, SliderPlugin};
 use indexmap::IndexMap;
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::{
     ecs::{
@@ -57,7 +59,7 @@ enum SurfaceCommand {
 
 /// Attach to any Bevy UI container entity (`Node`) to stream and render an
 /// `OpenUI` Lang 1.0 program interactively.
-#[derive(Component, Clone, Debug)]
+#[derive(Component, TypePath, Clone, Debug)]
 #[require(Node, OpenUiDiagnostics)]
 pub struct OpenUiSurface {
     /// Registered library ID in [`OpenUiRegistry`] (defaults to `"default"`).
@@ -173,10 +175,56 @@ impl OpenUiSurface {
     }
 }
 
+#[derive(Serialize)]
+struct OpenUiSurfaceWireRef<'a> {
+    library: &'a str,
+    source: &'a str,
+    is_streaming: bool,
+}
+
+#[derive(Deserialize)]
+struct OpenUiSurfaceWire {
+    library: String,
+    source: String,
+    is_streaming: bool,
+}
+
+impl Serialize for OpenUiSurface {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        OpenUiSurfaceWireRef {
+            library: &self.library,
+            source: &self.source,
+            is_streaming: self.is_streaming,
+        }
+        .serialize(serializer)
+    }
+}
+
+impl<'de> Deserialize<'de> for OpenUiSurface {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let wire = OpenUiSurfaceWire::deserialize(deserializer)?;
+        let pending = if wire.source.is_empty() && wire.is_streaming {
+            Vec::new()
+        } else {
+            vec![SurfaceCommand::SetSource {
+                source: wire.source.clone(),
+                is_streaming: wire.is_streaming,
+            }]
+        };
+        Ok(Self {
+            library: wire.library,
+            source: wire.source,
+            is_streaming: wire.is_streaming,
+            pending,
+        })
+    }
+}
+
 /// Live diagnostic state synchronized automatically onto every [`OpenUiSurface`] entity.
-#[derive(Component, Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Component, TypePath, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct OpenUiDiagnostics {
     /// Active parser/runtime errors (only mutated when the list changes per §8.3).
+    #[serde(with = "openui_errors_wire")]
     pub errors: Vec<OpenUiError>,
     /// Statement references not yet defined.
     pub unresolved: Vec<String>,
@@ -184,6 +232,88 @@ pub struct OpenUiDiagnostics {
     pub orphans: Vec<String>,
     /// Whether the last parse needed implicit closing.
     pub incomplete: bool,
+}
+
+/// Serializes `Vec<OpenUiError>` without skipping `None` fields on non-human-readable
+/// formats (such as `postcard`), while keeping compact JSON output intact.
+mod openui_errors_wire {
+    use alloc::{string::String, vec::Vec};
+    use serde::{Deserialize, Deserializer, Serialize, Serializer};
+
+    use crate::lang::{OpenUiError, OpenUiErrorCode, OpenUiErrorSource};
+
+    #[derive(Serialize)]
+    struct ErrorRef<'a> {
+        source: OpenUiErrorSource,
+        code: OpenUiErrorCode,
+        severity: Option<&'a str>,
+        statement_id: Option<&'a str>,
+        component: Option<&'a str>,
+        path: Option<&'a str>,
+        tool_name: Option<&'a str>,
+        message: &'a str,
+        hint: Option<&'a str>,
+    }
+
+    #[derive(Deserialize)]
+    struct ErrorOwned {
+        source: OpenUiErrorSource,
+        code: OpenUiErrorCode,
+        severity: Option<String>,
+        statement_id: Option<String>,
+        component: Option<String>,
+        path: Option<String>,
+        tool_name: Option<String>,
+        message: String,
+        hint: Option<String>,
+    }
+
+    pub(super) fn serialize<S: Serializer>(
+        errors: &[OpenUiError],
+        serializer: S,
+    ) -> Result<S::Ok, S::Error> {
+        if serializer.is_human_readable() {
+            return errors.serialize(serializer);
+        }
+        let wire: Vec<ErrorRef<'_>> = errors
+            .iter()
+            .map(|e| ErrorRef {
+                source: e.source,
+                code: e.code,
+                severity: e.severity.as_deref(),
+                statement_id: e.statement_id.as_deref(),
+                component: e.component.as_deref(),
+                path: e.path.as_deref(),
+                tool_name: e.tool_name.as_deref(),
+                message: &e.message,
+                hint: e.hint.as_deref(),
+            })
+            .collect();
+        wire.serialize(serializer)
+    }
+
+    pub(super) fn deserialize<'de, D: Deserializer<'de>>(
+        deserializer: D,
+    ) -> Result<Vec<OpenUiError>, D::Error> {
+        if deserializer.is_human_readable() {
+            return Vec::<OpenUiError>::deserialize(deserializer);
+        }
+        let wire = Vec::<ErrorOwned>::deserialize(deserializer)?;
+        Ok(wire
+            .into_iter()
+            .map(|e| OpenUiError {
+                source: e.source,
+                code: e.code,
+                severity: e.severity,
+                statement_id: e.statement_id,
+                component: e.component,
+                path: e.path,
+                tool_name: e.tool_name,
+                message: e.message,
+                hint: e.hint,
+            })
+            .collect())
+    }
 }
 
 struct SurfaceRuntimeEntry {
