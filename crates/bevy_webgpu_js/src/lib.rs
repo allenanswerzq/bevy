@@ -33,7 +33,7 @@
 //!
 //! fn setup(mut commands: Commands) {
 //!     commands.spawn(WebGpuCamera::new(
-//!         JsModule::name("shader.ts").source("export {};"),
+//!         JsModule::name("shader.ts").from_source("export {};"),
 //!     ));
 //! }
 //!

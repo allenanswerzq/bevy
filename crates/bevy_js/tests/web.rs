@@ -11,7 +11,7 @@ use bevy_js::{
 fn timers_raf_events_and_pluggable_canvas() {
     let rt = JsRuntime::new("web.js", JsRuntimeSettings::default()).unwrap();
     rt.install_extension(&JsWebExtension::new()).unwrap();
-    rt.load_module(JsModule::name("web.js").source(
+    rt.load_module(JsModule::name("web.js").from_source(
         r#"
         export let rafCount = 0;
         export let keyPressed = "";
@@ -55,7 +55,7 @@ fn fetch_supports_data_blob_and_sandboxed_assets() {
     let rt = JsRuntime::new("fetch.js", JsRuntimeSettings::default()).unwrap();
     rt.install_extension(&JsWebExtension::new().with_assets_dir(&assets))
         .unwrap();
-    rt.load_module(JsModule::name("fetch.js").source(
+    rt.load_module(JsModule::name("fetch.js").from_source(
         r#"
         export let localText = "";
         export let blockedStatus = 0;
@@ -101,7 +101,7 @@ fn js_web_plugin_drives_raf_in_ecs() {
 
     let entity = app
         .world_mut()
-        .spawn(JsModule::name("raf.ts").source(
+        .spawn(JsModule::name("raf.ts").from_source(
             r#"
             export let ticks: number = 0;
             function loop() {

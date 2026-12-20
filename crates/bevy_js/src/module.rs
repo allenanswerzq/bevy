@@ -28,7 +28,7 @@ pub struct JsModule {
 }
 
 impl JsModule {
-    /// Starts building a [`JsModule`] with `name`; chain [`.source(...)`](Self::source).
+    /// Starts building a [`JsModule`] with `name`; chain [`.from_source(...)`](Self::from_source).
     #[must_use]
     pub fn name(name: impl Into<String>) -> Self {
         Self {
@@ -39,7 +39,7 @@ impl JsModule {
 
     /// Sets the JavaScript or TypeScript source text on this [`JsModule`].
     #[must_use]
-    pub fn source(mut self, source: impl Into<String>) -> Self {
+    pub fn from_source(mut self, source: impl Into<String>) -> Self {
         self.source = source.into();
         self
     }

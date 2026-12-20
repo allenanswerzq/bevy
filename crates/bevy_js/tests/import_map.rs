@@ -1,6 +1,6 @@
 //! Tests for `JsImportMap` resolution, sandboxing, and TypeScript stripping.
 
-use std::fs;
+use std::{env, fs, io, path::PathBuf, process};
 
 use bevy_app::App;
 use bevy_js::{JsImportMap, JsModule, JsPlugin, JsRuntime, JsRuntimeSettings, JsRuntimes};
@@ -8,12 +8,12 @@ use bevy_js::{JsImportMap, JsModule, JsPlugin, JsRuntime, JsRuntimeSettings, JsR
 #[test]
 fn resolves_in_memory_bare_and_relative_imports() {
     let import_map = JsImportMap::default()
-        .with_module(JsModule::name("math").source("export const add = (a, b) => a + b;"))
-        .with_module(JsModule::name("app/helpers.js").source("export const scale = 10;"));
+        .with_module(JsModule::name("math").from_source("export const add = (a, b) => a + b;"))
+        .with_module(JsModule::name("app/helpers.js").from_source("export const scale = 10;"));
 
     let rt = JsRuntime::with_import_map("app/main.js", JsRuntimeSettings::default(), import_map)
         .unwrap();
-    rt.load_module(JsModule::name("app/main.js").source(
+    rt.load_module(JsModule::name("app/main.js").from_source(
         r#"
         import { add } from "math";
         import { scale } from "./helpers.js";
@@ -27,7 +27,7 @@ fn resolves_in_memory_bare_and_relative_imports() {
 
 #[test]
 fn resolves_mounted_dir_and_blocks_escape() {
-    let root = std::env::temp_dir().join(format!("bevy_js_mod_test_{}", std::process::id()));
+    let root = env::temp_dir().join(format!("bevy_js_mod_test_{}", process::id()));
     let mounted = root.join("pkg");
     let _ = fs::remove_dir_all(&root);
     fs::create_dir_all(&mounted).unwrap();
@@ -46,7 +46,7 @@ fn resolves_mounted_dir_and_blocks_escape() {
             .unwrap();
     rt.load_module(
         JsModule::name("main.js")
-            .source("import { out } from '@pkg/entry.js'; export const value = out;"),
+            .from_source("import { out } from '@pkg/entry.js'; export const value = out;"),
     )
     .unwrap();
     assert_eq!(rt.export::<i32>("value").unwrap(), Some(42));
@@ -62,14 +62,14 @@ fn resolves_mounted_dir_and_blocks_escape() {
 fn plugin_uses_js_import_map_resource() {
     let mut app = App::new();
     app.insert_resource(
-        JsImportMap::default().with_module(JsModule::name("const").source("export const K = 7;")),
+        JsImportMap::default().with_module(JsModule::name("const").from_source("export const K = 7;")),
     )
     .add_plugins(JsPlugin::default());
 
     let entity = app
         .world_mut()
         .spawn(
-            JsModule::name("app.js").source("import { K } from 'const'; export const out = K * 6;"),
+            JsModule::name("app.js").from_source("import { K } from 'const'; export const out = K * 6;"),
         )
         .id();
 
@@ -89,11 +89,11 @@ fn plugin_uses_js_import_map_resource() {
 fn strips_typescript_in_entry_and_imported_modules() {
     let import_map = JsImportMap::default().with_module(
         JsModule::name("types/greet.ts")
-            .source("export function greet(name: string): string { return `hello ${name}`; }"),
+            .from_source("export function greet(name: string): string { return `hello ${name}`; }"),
     );
     let rt =
         JsRuntime::with_import_map("app.ts", JsRuntimeSettings::default(), import_map).unwrap();
-    rt.load_module(JsModule::name("app.ts").source(
+    rt.load_module(JsModule::name("app.ts").from_source(
         r#"
         import { greet } from "types/greet.ts";
         interface Boxed { text: string; }
@@ -110,7 +110,7 @@ fn strips_typescript_in_entry_and_imported_modules() {
 
 #[test]
 fn longest_prefix_wins_for_nested_mounts() {
-    let root = std::env::temp_dir().join(format!("bevy_js_nested_test_{}", std::process::id()));
+    let root = env::temp_dir().join(format!("bevy_js_nested_test_{}", process::id()));
     let base_dir = root.join("base");
     let sub_dir = root.join("sub");
     let _ = fs::remove_dir_all(&root);
@@ -126,7 +126,7 @@ fn longest_prefix_wins_for_nested_mounts() {
     let rt =
         JsRuntime::with_import_map("main.js", JsRuntimeSettings::default(), import_map).unwrap();
     rt.load_module(
-        JsModule::name("main.js").source(
+        JsModule::name("main.js").from_source(
             "import { which as w1 } from 'lib/a.js'; import { which as w2 } from 'lib/sub/a.js'; export const out = w1 + ':' + w2;",
         ),
     )
@@ -142,13 +142,13 @@ fn longest_prefix_wins_for_nested_mounts() {
 #[test]
 fn compiles_tsx_using_automatic_jsx_runtime() {
     let import_map = JsImportMap::default().with_module(
-        JsModule::name("bevy/ui/jsx-runtime").source(
+        JsModule::name("bevy/ui/jsx-runtime").from_source(
             "export function jsx(type, props) { return { type, props }; } export const jsxs = jsx; export const Fragment = 'Fragment';",
         ),
     );
     let rt =
         JsRuntime::with_import_map("app.tsx", JsRuntimeSettings::default(), import_map).unwrap();
-    rt.load_module(JsModule::name("app.tsx").source(
+    rt.load_module(JsModule::name("app.tsx").from_source(
         r#"
         const View = "View";
         const tree = <View id="root">hello</View>;
@@ -164,4 +164,83 @@ fn compiles_tsx_using_automatic_jsx_runtime() {
         rt.export::<String>("child").unwrap().as_deref(),
         Some("hello")
     );
+}
+
+#[test]
+fn from_file_loads_multi_file_module() {
+    struct TempDir(PathBuf);
+    impl Drop for TempDir {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    let root = TempDir(env::temp_dir().join(format!("bevy_js_from_file_{}", process::id())));
+    let app_dir = root.0.join("app");
+    let nested = app_dir.join("nested");
+    let _ = fs::remove_dir_all(&root.0);
+    fs::create_dir_all(&nested).unwrap();
+
+    fs::write(
+        app_dir.join("math.ts"),
+        r#"
+export let offset: number = 10;
+export function bump(delta: number): void {
+  offset += delta;
+}
+export function add(a: number, b: number): number {
+  return a + b + offset;
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        nested.join("format.js"),
+        r#"
+import { offset } from "../math.ts";
+export function formatResult(value) {
+  return `total=${value}@${offset}`;
+}
+"#,
+    )
+    .unwrap();
+    fs::write(
+        app_dir.join("main.ts"),
+        r#"
+import { add, bump } from "./math.ts";
+import { formatResult } from "./nested/format.js";
+bump(5);
+export const sum: number = add(20, 7);
+export const summary: string = formatResult(sum);
+"#,
+    )
+    .unwrap();
+    fs::write(root.0.join("secret.js"), "export const nope = 1;").unwrap();
+
+    let missing = JsModule::from_file(app_dir.join("missing.ts")).unwrap_err();
+    assert_eq!(missing.kind(), io::ErrorKind::NotFound);
+
+    let entry = app_dir.join("main.ts");
+    let module = JsModule::from_file(&entry).unwrap();
+    assert_eq!(module.name, entry.to_string_lossy());
+
+    let mut app = App::new();
+    app.insert_resource(JsImportMap::default().with_dir("@app/", &app_dir))
+        .add_plugins(JsPlugin::default());
+
+    let entity = app.world_mut().spawn(module).id();
+    app.update();
+
+    let runtimes = app.world().non_send::<JsRuntimes>();
+    let rt = runtimes.get(entity).unwrap();
+    assert_eq!(rt.export::<i32>("sum").unwrap(), Some(42));
+    assert_eq!(
+        rt.export::<String>("summary").unwrap().as_deref(),
+        Some("total=42@15")
+    );
+    assert!(app
+        .world()
+        .resource::<JsImportMap>()
+        .resolve(&entry.to_string_lossy(), "../secret.js")
+        .is_none());
 }

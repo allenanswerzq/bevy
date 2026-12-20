@@ -27,7 +27,7 @@ impl JsExtension for AnswerExtension {
 fn extension_and_exports() {
     let rt = JsRuntime::new("test.js", JsRuntimeSettings::default()).unwrap();
     rt.install_extension(&AnswerExtension).unwrap();
-    rt.load_module(JsModule::name("test.js").source("export const v = answer() + 8;"))
+    rt.load_module(JsModule::name("test.js").from_source("export const v = answer() + 8;"))
         .unwrap();
 
     assert_eq!(rt.with_extension_data::<u32, _>(|v| *v), Some(42));
@@ -56,7 +56,7 @@ fn ecs_lifecycle_update_reload_error() {
         .world_mut()
         .spawn(
             JsModule::name("tick.js")
-                .source("export let n = 0; export function update() { n += answer(); }"),
+                .from_source("export let n = 0; export function update() { n += answer(); }"),
         )
         .id();
 
@@ -71,7 +71,7 @@ fn ecs_lifecycle_update_reload_error() {
 
     app.world_mut()
         .entity_mut(entity)
-        .insert(JsModule::name("bad.js").source("throw new Error('fail');"));
+        .insert(JsModule::name("bad.js").from_source("throw new Error('fail');"));
     app.update();
     assert!(app.world().get::<JsModuleError>(entity).is_some());
 }

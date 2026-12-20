@@ -22,7 +22,7 @@ fn setup(mut commands: Commands) {
             ..default()
         },
         UiJsRoot,
-        JsModule::name("app.tsx").source(APP_TSX),
+        JsModule::name("app.tsx").from_source(APP_TSX),
     ));
 }
 

@@ -56,7 +56,7 @@ fn js_extension_renders_and_hot_reloads_canvas2d_into_bevy_image() {
 
     let entity = app
         .world_mut()
-        .spawn(JsModule::name("draw.ts").source(
+        .spawn(JsModule::name("draw.ts").from_source(
             r##"
             const canvas = document.createElement("canvas");
             canvas.width = 8;
@@ -88,7 +88,7 @@ fn js_extension_renders_and_hot_reloads_canvas2d_into_bevy_image() {
     // runtime's version counter starts fresh.
     app.world_mut()
         .entity_mut(entity)
-        .insert(JsModule::name("draw.ts").source(
+        .insert(JsModule::name("draw.ts").from_source(
             r##"
             const canvas = document.createElement("canvas");
             canvas.width = 8;
@@ -120,7 +120,7 @@ fn js_canvas2d_does_not_leak_host_globals_and_supports_path2d_and_matrix() {
     let rt = JsRuntime::new("clean_c2d.ts", JsRuntimeSettings::default()).unwrap();
     rt.install_extension(&JsWebExtension::new()).unwrap();
     rt.install_extension(&Canvas2dJsExtension).unwrap();
-    rt.load_module(JsModule::name("clean_c2d.ts").source(
+    rt.load_module(JsModule::name("clean_c2d.ts").from_source(
         r##"
         export const cleanGlobals: boolean =
           typeof globalThis.__bevy === "undefined" &&

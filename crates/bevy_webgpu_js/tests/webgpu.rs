@@ -34,7 +34,7 @@ fn renders_wgsl_fullscreen_triangle_and_keeps_globals_clean() {
     rt.install_extension(&WebGpuJsExtension::new(adapter, device, queue, 32, 32))
         .unwrap();
 
-    rt.load_module(JsModule::name("tri.ts").source(
+    rt.load_module(JsModule::name("tri.ts").from_source(
         r#"
         export const cleanGlobals: boolean = typeof globalThis.__native_gpu === "undefined";
 
@@ -104,7 +104,7 @@ fn canvas2d_interop_copies_to_webgpu_texture() {
     rt.install_extension(&WebGpuJsExtension::new(adapter, device, queue, 16, 16))
         .unwrap();
 
-    rt.load_module(JsModule::name("interop.ts").source(
+    rt.load_module(JsModule::name("interop.ts").from_source(
         r##"
         const c2d = document.createElement("canvas");
         c2d.width = 16;
@@ -172,7 +172,7 @@ fn renders_vanilla_threejs_scene_if_checkout_present() {
     rt.install_extension(&WebGpuJsExtension::new(adapter, device, queue, 64, 64))
         .unwrap();
 
-    rt.load_module(JsModule::name("three_cube.ts").source(
+    rt.load_module(JsModule::name("three_cube.ts").from_source(
         r#"
         import * as THREE from "three/webgpu";
 

@@ -23,7 +23,7 @@
 //! use bevy_js::prelude::*;
 //!
 //! fn setup(mut commands: Commands) {
-//!     commands.spawn(JsModule::name("hello.ts").source(
+//!     commands.spawn(JsModule::name("hello.ts").from_source(
 //!         r#"
 //!         let elapsed = 0;
 //!         export function update(dt: number) {

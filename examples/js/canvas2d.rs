@@ -20,7 +20,7 @@ fn main() {
 
 fn setup(mut commands: Commands) {
     commands.spawn(Camera2d);
-    commands.spawn(JsModule::name("canvas2d.ts").source(SCRIPT));
+    commands.spawn(JsModule::name("canvas2d.ts").from_source(SCRIPT));
 }
 
 fn attach_sprite(

@@ -16,7 +16,7 @@ fn plugin_creates_and_resizes_gpu_surface_image() {
     let entity = app
         .world_mut()
         .spawn(WebGpuSurface::new(
-            JsModule::name("scene.ts").source("export {};"),
+            JsModule::name("scene.ts").from_source("export {};"),
             256,
             128,
         ))
@@ -65,7 +65,7 @@ fn webgpu_camera_disables_double_tonemapping_and_msaa() {
     let cam = app
         .world_mut()
         .spawn(WebGpuCamera::new(
-            JsModule::name("cam.ts").source("export {};"),
+            JsModule::name("cam.ts").from_source("export {};"),
         ))
         .id();
 

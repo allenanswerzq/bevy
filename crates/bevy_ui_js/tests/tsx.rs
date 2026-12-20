@@ -36,7 +36,7 @@ fn tsx_signals_emit_minimal_fine_grained_ops() {
     let rt = JsRuntime::with_import_map("counter.tsx", JsRuntimeSettings::default(), import_map)
         .unwrap();
     rt.install_extension(&UiJsExtension).unwrap();
-    rt.load_module(JsModule::name("counter.tsx").source(
+    rt.load_module(JsModule::name("counter.tsx").from_source(
         r#"
         import { mount, signal, View, Text, Button } from "bevy/ui";
 
@@ -90,7 +90,7 @@ fn ecs_plugin_mounts_tsx_and_updates_bevy_ui_entities_on_button_and_slider_event
     app.world_mut().spawn((
         Node::default(),
         UiJsRoot,
-        JsModule::name("dashboard.tsx").source(
+        JsModule::name("dashboard.tsx").from_source(
             r#"
             import { mount, signal, View, Text, Button, Slider } from "bevy/ui";
 
@@ -179,7 +179,7 @@ fn glitch_free_memo_batch_untrack_and_peek_avoid_redundant_runs() {
     let rt = JsRuntime::with_import_map("signals.tsx", JsRuntimeSettings::default(), import_map)
         .unwrap();
     rt.install_extension(&UiJsExtension).unwrap();
-    rt.load_module(JsModule::name("signals.tsx").source(
+    rt.load_module(JsModule::name("signals.tsx").from_source(
         r#"
         import { signal, memo, effect, batch, untrack } from "bevy/ui";
 
@@ -257,7 +257,7 @@ fn show_preserves_exact_sibling_order_and_skips_redundant_remounts() {
         .spawn((
             Node::default(),
             UiJsRoot,
-            JsModule::name("show.tsx").source(
+            JsModule::name("show.tsx").from_source(
                 r#"
                 import { mount, signal, View, Text, Button, Show } from "bevy/ui";
 
@@ -325,7 +325,7 @@ fn keyed_for_reuses_entities_and_reorders_bevy_children_in_place() {
         .spawn((
             Node::default(),
             UiJsRoot,
-            JsModule::name("for.tsx").source(
+            JsModule::name("for.tsx").from_source(
                 r#"
                 import { mount, signal, View, Text, Button, For } from "bevy/ui";
 
@@ -429,7 +429,7 @@ fn scroll_preserves_overflow_and_reactive_style_cleanup_removes_dropped_componen
         .spawn((
             Node::default(),
             UiJsRoot,
-            JsModule::name("styles.tsx").source(
+            JsModule::name("styles.tsx").from_source(
                 r##"
                 import { mount, signal, View, Scroll, Text, Button } from "bevy/ui";
 
@@ -522,7 +522,7 @@ fn checkbox_slider_thumb_dynamic_children_and_hot_reload_work_end_to_end() {
         .spawn((
             Node::default(),
             UiJsRoot,
-            JsModule::name("widgets.tsx").source(
+            JsModule::name("widgets.tsx").from_source(
                 r#"
                 import { mount, signal, View, Text, Checkbox, Slider, SliderThumb } from "bevy/ui";
 
@@ -619,7 +619,7 @@ fn checkbox_slider_thumb_dynamic_children_and_hot_reload_work_end_to_end() {
     // Hot-reload JsModule: old widgets despawn cleanly and new UI mounts.
     app.world_mut()
         .entity_mut(root)
-        .insert(JsModule::name("widgets.tsx").source(
+        .insert(JsModule::name("widgets.tsx").from_source(
             r#"
             import { mount, Text } from "bevy/ui";
             mount(() => <Text>Reloaded</Text>);

@@ -27,7 +27,7 @@
 //!     commands.spawn((
 //!         Node::default(),
 //!         UiJsRoot,
-//!         JsModule::name("app.tsx").source(
+//!         JsModule::name("app.tsx").from_source(
 //!             r#"
 //!             import { mount, signal, View, Text, Button } from "bevy/ui";
 //!             function App() {
