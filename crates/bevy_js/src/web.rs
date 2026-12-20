@@ -16,7 +16,8 @@ use bevy_ecs::{
     message::MessageReader,
     query::With,
     schedule::IntoScheduleConfigs,
-    system::{Commands, Local, NonSendMut, Query, Res},
+    system::{Local, Query, SystemState},
+    world::World,
 };
 use bevy_image::{CompressedImageFormats, Image, ImageFormat, ImageSampler, ImageType};
 use bevy_input::{
@@ -345,65 +346,74 @@ impl JsPointerState {
     }
 }
 
-#[expect(
-    clippy::too_many_arguments,
-    reason = "Bevy system bridging window, time, and optional input event readers"
-)]
-fn step_web_runtimes(
-    mut commands: Commands,
-    mut runtimes: NonSendMut<JsRuntimes>,
-    time: Option<Res<Time>>,
-    windows: Query<&Window, With<PrimaryWindow>>,
-    mut pointer: Local<JsPointerState>,
-    cursor_events: Option<MessageReader<CursorMoved>>,
-    mouse_events: Option<MessageReader<MouseButtonInput>>,
-    wheel_events: Option<MessageReader<MouseWheel>>,
-    key_events: Option<MessageReader<KeyboardInput>>,
-) {
-    let events = collect_web_events(
-        &mut pointer,
-        cursor_events,
-        mouse_events,
-        wheel_events,
-        key_events,
-    );
-    let (width, height, scale) = windows
-        .single()
-        .map(|window| {
-            (
-                window.physical_width().max(1),
-                window.physical_height().max(1),
-                window.scale_factor(),
-            )
-        })
-        .unwrap_or((800, 600, 1.0));
-    let now_ms = time
-        .as_deref()
-        .map_or(0.0, |clock| clock.elapsed_secs_f64() * 1000.0);
+type WebStepState<'w, 's> = (
+    Query<'w, 's, &'static Window, With<PrimaryWindow>>,
+    Local<'s, JsPointerState>,
+    Option<MessageReader<'w, 's, CursorMoved>>,
+    Option<MessageReader<'w, 's, MouseButtonInput>>,
+    Option<MessageReader<'w, 's, MouseWheel>>,
+    Option<MessageReader<'w, 's, KeyboardInput>>,
+);
 
-    let entities: Vec<Entity> = runtimes.iter().map(|(entity, _)| entity).collect();
-    for entity in entities {
-        let Some(runtime) = runtimes.get(entity) else {
-            continue;
+fn step_web_runtimes(world: &mut World, state: &mut SystemState<WebStepState<'_, '_>>) {
+    let now_ms = world
+        .get_resource::<Time>()
+        .map_or(0.0, |clock| clock.elapsed_secs_f64() * 1000.0);
+    let (events, width, height, scale) = {
+        let Ok((windows, mut pointer, cursor_events, mouse_events, wheel_events, key_events)) =
+            state.get_mut(world)
+        else {
+            return;
         };
-        let mut failure = None;
-        for (kind, payload) in &events {
-            if let Err(err) = JsWebExtension::dispatch_event(runtime, kind, payload) {
-                failure = Some(err);
-                break;
+        let events = collect_web_events(
+            &mut pointer,
+            cursor_events,
+            mouse_events,
+            wheel_events,
+            key_events,
+        );
+        let (width, height, scale) = windows
+            .single()
+            .map(|window| {
+                (
+                    window.physical_width().max(1),
+                    window.physical_height().max(1),
+                    window.scale_factor(),
+                )
+            })
+            .unwrap_or((800, 600, 1.0));
+        (events, width, height, scale)
+    };
+
+    JsRuntimes::scope(world, |world, runtimes| {
+        let entities: Vec<Entity> = runtimes.iter().map(|(entity, _)| entity).collect();
+        for entity in entities {
+            if runtimes.get(entity).is_none() {
+                continue;
+            }
+            let failure = runtimes.run_in_world(world, entity, || {
+                let Some(runtime) = runtimes.get(entity) else {
+                    return None;
+                };
+                for (kind, payload) in &events {
+                    if let Err(err) = JsWebExtension::dispatch_event(runtime, kind, payload) {
+                        return Some(err);
+                    }
+                }
+                JsWebExtension::tick(runtime, width, height, scale, now_ms).err()
+            });
+            if let Some(err) = failure {
+                if let Some(runtime) = runtimes.get(entity) {
+                    error!(target: "bevy_js", module = %runtime.name(), error = %err, "web tick failed");
+                }
+                runtimes.remove(entity);
+                runtimes.notify_unloaded(world, entity);
+                if let Ok(mut entity_mut) = world.get_entity_mut(entity) {
+                    entity_mut.insert(JsModuleError(err));
+                }
             }
         }
-        if failure.is_none()
-            && let Err(err) = JsWebExtension::tick(runtime, width, height, scale, now_ms)
-        {
-            failure = Some(err);
-        }
-        if let Some(err) = failure {
-            error!(target: "bevy_js", module = %runtime.name(), error = %err, "web tick failed");
-            runtimes.remove(entity);
-            commands.entity(entity).insert(JsModuleError(err));
-        }
-    }
+    });
 }
 
 fn collect_web_events(

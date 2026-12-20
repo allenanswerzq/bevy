@@ -14,6 +14,7 @@ use bevy_ecs::{
     resource::Resource,
     schedule::{IntoScheduleConfigs, SystemSet},
     system::{Commands, NonSendMut, Query, Res},
+    world::World,
 };
 use bevy_js::{JsAppExt, JsImportMap, JsModule, JsRuntimes, JsSystems};
 use bevy_platform::{collections::HashMap, sync::Mutex};
@@ -160,22 +161,37 @@ impl Plugin for JsUiPlugin {
     }
 }
 
-fn dispatch_ui_js_events(inbox: Res<UiJsEventInbox>, runtimes: NonSendMut<JsRuntimes>) {
-    let events = {
+fn dispatch_ui_js_events(world: &mut World) {
+    let Some(events) = world.get_resource::<UiJsEventInbox>().map(|inbox| {
         let mut guard = inbox
             .0
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         core::mem::take(&mut *guard)
+    }) else {
+        return;
     };
-    for (root_entity, event) in events {
-        let Some(runtime) = runtimes.get(root_entity) else {
-            continue;
-        };
-        if let Err(err) = UiJsExtension::dispatch_event(runtime, &event) {
-            error!(target: "bevy_ui_js", module = %runtime.name(), error = %err, "UI event handler failed");
-        }
+    if events.is_empty() {
+        return;
     }
+    JsRuntimes::scope(world, |world, runtimes| {
+        for (root_entity, event) in events {
+            if runtimes.get(root_entity).is_none() {
+                continue;
+            }
+            let result = runtimes.run_in_world(world, root_entity, || {
+                let Some(runtime) = runtimes.get(root_entity) else {
+                    return Ok(());
+                };
+                UiJsExtension::dispatch_event(runtime, &event)
+            });
+            if let Err(err) = result
+                && let Some(runtime) = runtimes.get(root_entity)
+            {
+                error!(target: "bevy_ui_js", module = %runtime.name(), error = %err, "UI event handler failed");
+            }
+        }
+    });
 }
 
 fn reconcile_ui_js_trees(
