@@ -19,6 +19,8 @@ use bevy_ui_widgets::{ButtonPlugin, CheckboxPlugin, SliderPlugin};
 use indexmap::IndexMap;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+#[cfg(feature = "bevy_feathers")]
+use crate::library::feathers_library;
 use crate::{
     ecs::{
         events::{OpenUiActionEvent, OpenUiToolCall},
@@ -345,11 +347,10 @@ impl Plugin for OpenUiPlugin {
         }
 
         app.init_resource::<OpenUiRegistry>();
-        {
-            let mut registry = app.world_mut().resource_mut::<OpenUiRegistry>();
-            if registry.get(DEFAULT_LIBRARY).is_none() {
-                registry.register_library(default_library());
-            }
+        let default_lib = select_default_library(app);
+        let mut registry = app.world_mut().resource_mut::<OpenUiRegistry>();
+        if registry.get(DEFAULT_LIBRARY).is_none() {
+            registry.register_library(default_lib);
         }
         app.world_mut().init_non_send::<OpenUiSurfaceStore>();
         app.world_mut().init_non_send::<OpenUiInteractionQueue>();
@@ -357,6 +358,15 @@ impl Plugin for OpenUiPlugin {
         app.add_systems(Update, process_openui_interactions);
         app.add_systems(PostUpdate, reconcile_openui_surfaces.in_set(OpenUiSystems));
     }
+}
+
+fn select_default_library(app: &App) -> crate::ecs::OpenUiLibrary {
+    #[cfg(feature = "bevy_feathers")]
+    if app.is_plugin_added::<bevy_feathers::FeathersCorePlugin>() {
+        return feathers_library();
+    }
+    let _ = app;
+    default_library()
 }
 
 fn process_openui_interactions(

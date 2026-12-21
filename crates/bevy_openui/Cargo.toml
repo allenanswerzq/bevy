@@ -12,8 +12,12 @@ keywords = ["bevy", "ui", "openui", "generative-ui", "streaming"]
 bevy_app = { path = "../bevy_app", version = "0.20.0-dev" }
 bevy_color = { path = "../bevy_color", version = "0.20.0-dev" }
 bevy_ecs = { path = "../bevy_ecs", version = "0.20.0-dev" }
+bevy_feathers = { path = "../bevy_feathers", version = "0.20.0-dev", optional = true }
+bevy_input = { path = "../bevy_input", version = "0.20.0-dev", default-features = false, features = ["keyboard"], optional = true }
+bevy_input_focus = { path = "../bevy_input_focus", version = "0.20.0-dev", optional = true }
 bevy_platform = { path = "../bevy_platform", version = "0.20.0-dev", default-features = false, features = ["std"] }
 bevy_reflect = { path = "../bevy_reflect", version = "0.20.0-dev" }
+bevy_scene = { path = "../bevy_scene", version = "0.20.0-dev", optional = true }
 bevy_text = { path = "../bevy_text", version = "0.20.0-dev", default-features = false }
 bevy_ui = { path = "../bevy_ui", version = "0.20.0-dev", default-features = false }
 bevy_ui_widgets = { path = "../bevy_ui_widgets", version = "0.20.0-dev" }
@@ -25,6 +29,15 @@ regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 tracing = { version = "0.1", default-features = false, features = ["std"] }
+
+[features]
+default = []
+bevy_feathers = [
+  "dep:bevy_feathers",
+  "dep:bevy_input",
+  "dep:bevy_input_focus",
+  "dep:bevy_scene",
+]
 
 [lints]
 workspace = true

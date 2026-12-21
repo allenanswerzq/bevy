@@ -62,14 +62,16 @@ fn resolves_mounted_dir_and_blocks_escape() {
 fn plugin_uses_js_import_map_resource() {
     let mut app = App::new();
     app.insert_resource(
-        JsImportMap::default().with_module(JsModule::name("const").from_source("export const K = 7;")),
+        JsImportMap::default()
+            .with_module(JsModule::name("const").from_source("export const K = 7;")),
     )
     .add_plugins(JsPlugin::default());
 
     let entity = app
         .world_mut()
         .spawn(
-            JsModule::name("app.js").from_source("import { K } from 'const'; export const out = K * 6;"),
+            JsModule::name("app.js")
+                .from_source("import { K } from 'const'; export const out = K * 6;"),
         )
         .id();
 
@@ -87,10 +89,10 @@ fn plugin_uses_js_import_map_resource() {
 
 #[test]
 fn strips_typescript_in_entry_and_imported_modules() {
-    let import_map = JsImportMap::default().with_module(
-        JsModule::name("types/greet.ts")
-            .from_source("export function greet(name: string): string { return `hello ${name}`; }"),
-    );
+    let import_map = JsImportMap::default()
+        .with_module(JsModule::name("types/greet.ts").from_source(
+            "export function greet(name: string): string { return `hello ${name}`; }",
+        ));
     let rt =
         JsRuntime::with_import_map("app.ts", JsRuntimeSettings::default(), import_map).unwrap();
     rt.load_module(JsModule::name("app.ts").from_source(

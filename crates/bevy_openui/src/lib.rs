@@ -52,6 +52,8 @@ pub mod library;
 
 /// Commonly used `bevy_openui` types.
 pub mod prelude {
+    #[cfg(feature = "bevy_feathers")]
+    pub use crate::feathers_library;
     pub use crate::{
         default_library, generate_system_prompt, merge_patch, OpenUiActionEvent, OpenUiActionPlan,
         OpenUiActionSpec, OpenUiActionStep, OpenUiChildSlot, OpenUiComponentSpec,
@@ -78,3 +80,5 @@ pub use lang::{
     OpenUiStreamParser, OpenUiToolSpec, OpenUiTriggeredAction, OpenUiValue,
 };
 pub use library::default_library;
+#[cfg(feature = "bevy_feathers")]
+pub use library::feathers_library;

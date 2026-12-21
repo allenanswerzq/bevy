@@ -52,7 +52,8 @@ impl UiJsExtension {
     /// onto `import_map`.
     pub fn register_imports(import_map: &mut JsImportMap) {
         import_map.add_module(JsModule::name("bevy/ui").from_source(MODULE_BEVY_UI));
-        import_map.add_module(JsModule::name("bevy/ui/jsx-runtime").from_source(MODULE_BEVY_UI_JSX));
+        import_map
+            .add_module(JsModule::name("bevy/ui/jsx-runtime").from_source(MODULE_BEVY_UI_JSX));
     }
 
     /// Drains all [`UiJsOp`] mutations emitted by `runtime` since the last drain.

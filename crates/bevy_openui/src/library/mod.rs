@@ -29,6 +29,12 @@ use crate::{
     },
 };
 
+#[cfg(feature = "bevy_feathers")]
+mod feathers;
+
+#[cfg(feature = "bevy_feathers")]
+pub use feathers::feathers_library;
+
 // Dark-slate palette tuned for legible Bevy UI dashboards and forms.
 const SURFACE_CARD: Color = Color::srgb(0.067, 0.094, 0.153); // slate-900
 const SURFACE_RAISED: Color = Color::srgb(0.118, 0.161, 0.231); // slate-800
@@ -1716,6 +1722,7 @@ impl OpenUiWidget for InputWidget {
                     "value",
                     OpenUiPropType::Binding(Box::new(OpenUiPropType::String)),
                 ),
+                OpenUiParamSpec::optional("onSubmit", OpenUiPropType::Action),
             ],
         )
         .with_description("Single-line text input field with $state binding and validation rules")

@@ -14,7 +14,9 @@ fn main() {
 }
 
 fn setup(mut commands: Commands) {
-    commands.spawn(WebGpuCamera::new(JsModule::name("wave.ts").from_source(SCRIPT)));
+    commands.spawn(WebGpuCamera::new(
+        JsModule::name("wave.ts").from_source(SCRIPT),
+    ));
 }
 
 const SCRIPT: &str = r#"
