@@ -34,8 +34,9 @@ use bevy_ui::{
     UiRect, UiSystems, Val, ZIndex,
 };
 use bevy_ui_widgets::{
-    observe, Activate, Button, ButtonPlugin, Checkbox, CheckboxPlugin, Slider, SliderPlugin,
-    SliderRange, SliderStep, SliderThumb, SliderValue, TextInput, ValueChange,
+    observe, Activate, Button, ButtonPlugin, Checkbox, CheckboxPlugin, ScrollArea,
+    ScrollAreaPlugin, Slider, SliderPlugin, SliderRange, SliderStep, SliderThumb, SliderValue,
+    TextInput, ValueChange,
 };
 use tracing::error;
 
@@ -226,6 +227,9 @@ impl Plugin for JsUiPlugin {
         }
         if !app.is_plugin_added::<SliderPlugin>() {
             app.add_plugins(SliderPlugin);
+        }
+        if !app.is_plugin_added::<ScrollAreaPlugin>() {
+            app.add_plugins(ScrollAreaPlugin);
         }
 
         app.init_resource::<JsImportMap>();
@@ -531,10 +535,13 @@ fn spawn_node_entity(
             .id(),
         UiJsTag::TextSpan => commands.spawn(TextSpan::default()).id(),
         UiJsTag::Scroll => commands
-            .spawn(Node {
-                overflow: Overflow::scroll_y(),
-                ..Default::default()
-            })
+            .spawn((
+                Node {
+                    overflow: Overflow::scroll_y(),
+                    ..Default::default()
+                },
+                ScrollArea,
+            ))
             .id(),
         UiJsTag::SliderThumb => commands.spawn((Node::default(), SliderThumb)).id(),
         UiJsTag::Button => {

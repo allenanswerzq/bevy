@@ -635,7 +635,10 @@ pub fn update_frusta(
     }
 }
 
-fn visibility_propagate_system(
+/// System that computes the [`InheritedVisibility`] of entities whose [`Visibility`] or parent changed.
+///
+/// [`VisibilityPlugin`] adds it. Without a renderer, it can also be used on its own.
+pub fn visibility_propagate_system(
     changed: Query<
         (Entity, &Visibility, Option<&ChildOf>, Option<&Children>),
         (
