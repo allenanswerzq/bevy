@@ -23,7 +23,7 @@ use bevy_text::{FontSize, FontWeight, Justify, TextColor, TextFont, TextLayout};
 use bevy_ui::{
     widget::Text, AlignItems, AlignSelf, BackgroundColor, BorderColor, BorderRadius, Checked,
     Display, FlexDirection, FlexWrap, GhostNode, InteractionDisabled, JustifyContent, Node,
-    Overflow, OverflowAxis, PositionType, RepeatedGridTrack, UiRect, Val, ZIndex,
+    Overflow, OverflowAxis, PositionType, RepeatedGridTrack, UiRect, UiSystems, Val, ZIndex,
 };
 use bevy_ui_widgets::{
     observe, Activate, Button, ButtonPlugin, Checkbox, CheckboxPlugin, Slider, SliderPlugin,
@@ -51,7 +51,7 @@ use crate::{
 pub struct UiJsRoot;
 
 /// System set in [`PostUpdate`] where [`JsUiPlugin`] reconciles queued
-/// [`UiJsOp`] batches onto Bevy UI entities.
+/// [`UiJsOp`] batches onto Bevy UI entities, before they are laid out.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct UiJsSystems;
 
@@ -174,7 +174,12 @@ impl Plugin for JsUiPlugin {
         app.init_resource::<UiJsEventInbox>();
         app.world_mut().init_non_send::<UiJsTrees>();
         app.add_systems(Update, dispatch_ui_js_events.after(JsSystems));
-        app.add_systems(PostUpdate, reconcile_ui_js_trees.in_set(UiJsSystems));
+        app.add_systems(
+            PostUpdate,
+            reconcile_ui_js_trees
+                .in_set(UiJsSystems)
+                .before(UiSystems::Prepare),
+        );
     }
 }
 
