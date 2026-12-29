@@ -1,7 +1,12 @@
 //! `bevy_js::JsExtension` ([`UiJsExtension`]) providing `"bevy/ui"` and
 //! `"bevy/ui/jsx-runtime"` to `.tsx` / `.jsx` / `.ts` modules.
 
-use alloc::{format, rc::Rc, string::String, vec::Vec};
+use alloc::{
+    format,
+    rc::Rc,
+    string::{String, ToString},
+    vec::Vec,
+};
 use core::cell::RefCell;
 
 use bevy_js::{
@@ -66,7 +71,7 @@ impl UiJsExtension {
             .unwrap_or_default()
     }
 
-    /// Dispatches a Bevy UI interaction [`UiJsEvent`] back into JS handlers.
+    /// Dispatches a [`UiJsEvent`] back into JS handlers.
     pub fn dispatch_event(runtime: &JsRuntime, event: &UiJsEvent) -> JsResult<()> {
         let Some(dispatch) = runtime.with_extension_data::<UiJsEventDispatcher, _>(|d| d.0.clone())
         else {
@@ -75,6 +80,9 @@ impl UiJsExtension {
         runtime.with_ctx(runtime.settings().step_time_limit, |ctx| {
             let func = dispatch.restore(ctx)?;
             match event {
+                UiJsEvent::Unmount { entity } => {
+                    func.call::<_, ()>(("unmount", entity.to_string()))
+                }
                 UiJsEvent::Press { id } => func.call::<_, ()>(("press", *id, ())),
                 UiJsEvent::ChangeBool { id, value } => func.call::<_, ()>(("change", *id, *value)),
                 UiJsEvent::ChangeNumber { id, value } => {

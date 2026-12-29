@@ -387,7 +387,8 @@
   // --- Node allocation, event table & mounting ---
   let nextNodeId = 1;
   const handlers = new Map();
-  let rootOwner = null;
+  // The owner of each mounted view by its entity. `null` stands for the script's own entity.
+  const mountOwners = new Map();
 
   function allocNode(tag) {
     const id = nextNodeId++;
@@ -671,17 +672,31 @@
   function For(props) { return jsx(For, props); }
   function Fragment(props) { return jsx(Fragment, props); }
 
-  function mount(rootFn) {
-    if (rootOwner) disposeOwner(rootOwner);
-    rootOwner = createOwner(null);
-    runWithOwner(rootOwner, () => {
+  function mount(rootFn, entity = null) {
+    unmount(entity);
+    const owner = createOwner(null);
+    mountOwners.set(entity, owner);
+    runWithOwner(owner, () => {
       const tree = typeof rootFn === "function" ? rootFn() : rootFn;
-      mountChild(0, tree, null);
+      const id = nextNodeId++;
+      emitOp(JSON.stringify({ Mount: { id, entity } }));
+      onCleanup(() => emitOp(JSON.stringify({ RemoveNode: { id } })));
+      mountChild(id, tree, null);
     });
   }
 
-  function dispatchEvent(kind, id, value) {
-    const entry = handlers.get(id);
+  function unmount(entity) {
+    disposeOwner(mountOwners.get(entity));
+    mountOwners.delete(entity);
+  }
+
+  // `target` is an entity for "unmount", and a node ID for all others.
+  function dispatchEvent(kind, target, value) {
+    if (kind === "unmount") {
+      unmount(target);
+      return;
+    }
+    const entry = handlers.get(target);
     if (!entry) return;
     if (kind === "press" && typeof entry.onPress === "function") entry.onPress();
     else if (kind === "change" && typeof entry.onChange === "function") entry.onChange(value);

@@ -1,5 +1,6 @@
 //! Bevy ECS plugin ([`JsUiPlugin`]) reconciling [`UiJsOp`] batches onto real
-//! `bevy_ui` and `bevy_ui_widgets` entities under a [`UiJsRoot`] entity.
+//! `bevy_ui` and `bevy_ui_widgets` entities under the entities that scripts mount
+//! their views into.
 
 use alloc::{string::String, sync::Arc, vec::Vec};
 
@@ -32,7 +33,7 @@ use tracing::error;
 
 use crate::{
     extension::UiJsExtension,
-    ops::{UiJsEvent, UiJsNodeId, UiJsOp, UiJsTag, UI_JS_ROOT_ID},
+    ops::{UiJsEvent, UiJsNodeId, UiJsOp, UiJsTag},
     style::{
         UiJsAlign, UiJsDisplay, UiJsEdges, UiJsFlexDirection, UiJsJustify, UiJsLength,
         UiJsOverflow, UiJsPosition, UiJsStyle, UiJsTextAlign,
@@ -44,8 +45,8 @@ use crate::{
 /// declarative TSX UI tree via [`JsUiPlugin`].
 ///
 /// Optional on spawn: [`JsUiPlugin`] attaches `UiJsRoot` (and a default
-/// `Node` if absent) automatically the first time a [`JsModule`] emits
-/// [`UiJsOp`]s via `mount(...)`.
+/// `Node` if absent) automatically the first time a [`JsModule`] mounts a view
+/// into its own entity.
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct UiJsRoot;
 
@@ -53,21 +54,36 @@ pub struct UiJsRoot;
 /// [`UiJsOp`] batches onto Bevy UI entities.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct UiJsSystems;
-/// Thread-safe event inbox forwarding `bevy_ui_widgets` observer events back
-/// into JS handlers on the next [`Update`].
+
+/// Thread-safe inbox of the [`UiJsEvent`]s that each script gets on the next [`Update`].
 #[derive(Resource, Clone, Default)]
 struct UiJsEventInbox(Arc<Mutex<Vec<(Entity, UiJsEvent)>>>);
+
+impl UiJsEventInbox {
+    fn push(&self, root_entity: Entity, event: UiJsEvent) {
+        if let Ok(mut events) = self.0.lock() {
+            events.push((root_entity, event));
+        }
+    }
+}
 
 #[derive(Default)]
 struct MountedTree {
     nodes: HashMap<UiJsNodeId, MountedNode>,
-    /// Ordered child node IDs per parent (`UI_JS_ROOT_ID` for the root entity).
+    /// Entities of [`UiJsOp::Mount`], which other code spawned and despawns.
+    mount_points: HashMap<UiJsNodeId, Entity>,
+    /// Ordered child node IDs per parent.
     children: HashMap<UiJsNodeId, Vec<UiJsNodeId>>,
     /// Current parent node ID for each attached child node.
     parents: HashMap<UiJsNodeId, UiJsNodeId>,
 }
 
 impl MountedTree {
+    fn entity(&self, id: UiJsNodeId) -> Option<Entity> {
+        let mount_point = self.mount_points.get(&id).copied();
+        mount_point.or_else(|| self.nodes.get(&id).map(|node| node.entity))
+    }
+
     fn detach(&mut self, child: UiJsNodeId) {
         if let Some(old_parent) = self.parents.remove(&child)
             && let Some(siblings) = self.children.get_mut(&old_parent)
@@ -97,6 +113,7 @@ impl MountedTree {
     /// ECS children).
     fn remove_subtree(&mut self, id: UiJsNodeId) -> Option<Entity> {
         self.detach(id);
+        self.mount_points.remove(&id);
         let root = self.nodes.remove(&id).map(|node| node.entity);
         let mut stack = self.children.remove(&id).unwrap_or_default();
         while let Some(child_id) = stack.pop() {
@@ -201,7 +218,7 @@ fn reconcile_ui_js_trees(
     inbox: Res<UiJsEventInbox>,
     mut removed_modules: RemovedComponents<JsModule>,
     reloaded: Query<Entity, Changed<JsModule>>,
-    modules: Query<(Entity, Option<&Node>, Option<&UiJsRoot>), With<JsModule>>,
+    modules: Query<Entity, With<JsModule>>,
 ) {
     // Clean up despawned, removed, unloaded, or hot-reloaded TSX roots before applying fresh ops.
     let stale: Vec<Entity> = trees
@@ -225,22 +242,27 @@ fn reconcile_ui_js_trees(
         }
     }
 
-    for (root_entity, node, ui_root) in &modules {
+    // A view ends together with the entity that it was mounted into.
+    for (&root_entity, tree) in &mut trees.roots {
+        let gone: Vec<(UiJsNodeId, Entity)> = tree
+            .mount_points
+            .iter()
+            .map(|(&id, &entity)| (id, entity))
+            .filter(|(_, entity)| commands.get_spawned_entity(*entity).is_err())
+            .collect();
+        for (id, entity) in gone {
+            tree.remove_subtree(id);
+            inbox.push(root_entity, UiJsEvent::Unmount { entity });
+        }
+    }
+
+    for root_entity in &modules {
         let Some(runtime) = runtimes.get(root_entity) else {
             continue;
         };
         let ops = UiJsExtension::drain_ops(runtime);
         if ops.is_empty() {
             continue;
-        }
-        if node.is_none() || ui_root.is_none() {
-            let mut ec = commands.entity(root_entity);
-            if node.is_none() {
-                ec.insert(Node::default());
-            }
-            if ui_root.is_none() {
-                ec.insert(UiJsRoot);
-            }
         }
         let tree = trees.roots.entry(root_entity).or_default();
         for op in ops {
@@ -257,6 +279,22 @@ fn apply_ui_op(
     op: UiJsOp,
 ) {
     match op {
+        UiJsOp::Mount { id, entity } => {
+            if entity.is_none() {
+                commands.entity(root_entity).insert_if_new(UiJsRoot);
+            }
+            let entity = entity.unwrap_or(root_entity);
+            match commands.get_spawned_entity(entity) {
+                Ok(mut ec) => {
+                    ec.insert_if_new(Node::default());
+                    tree.mount_points.insert(id, entity);
+                }
+                Err(err) => {
+                    error!(target: "bevy_ui_js", error = %err, "cannot mount a view");
+                    inbox.push(root_entity, UiJsEvent::Unmount { entity });
+                }
+            }
+        }
         UiJsOp::CreateNode { id, tag } => {
             let entity = spawn_node_entity(commands, root_entity, id, tag, inbox);
             tree.nodes.insert(
@@ -278,28 +316,14 @@ fn apply_ui_op(
             }
         }
         UiJsOp::AppendChild { parent, child } => {
-            let parent_entity = resolve_parent(root_entity, tree, parent);
-            let child_entity = tree.nodes.get(&child).map(|node| node.entity);
-            if let (Some(parent_entity), Some(child_entity)) = (parent_entity, child_entity) {
-                let index = tree.attach(parent, child, None);
-                commands
-                    .entity(parent_entity)
-                    .insert_child(index, child_entity);
-            }
+            attach_node(commands, tree, parent, child, None);
         }
         UiJsOp::InsertBefore {
             parent,
             child,
             before,
         } => {
-            let parent_entity = resolve_parent(root_entity, tree, parent);
-            let child_entity = tree.nodes.get(&child).map(|node| node.entity);
-            if let (Some(parent_entity), Some(child_entity)) = (parent_entity, child_entity) {
-                let index = tree.attach(parent, child, Some(before));
-                commands
-                    .entity(parent_entity)
-                    .insert_child(index, child_entity);
-            }
+            attach_node(commands, tree, parent, child, Some(before));
         }
         UiJsOp::SetText { id, text } => {
             if let Some(node) = tree.nodes.get(&id) {
@@ -358,11 +382,28 @@ fn apply_ui_op(
     }
 }
 
-fn resolve_parent(root_entity: Entity, tree: &MountedTree, parent: UiJsNodeId) -> Option<Entity> {
-    if parent == UI_JS_ROOT_ID {
-        Some(root_entity)
+/// Puts `child` into `parent`, in front of `before` or at the end.
+///
+/// If `parent` is gone, `child` is despawned, because a node without a parent would show up as a
+/// view of its own.
+fn attach_node(
+    commands: &mut Commands,
+    tree: &mut MountedTree,
+    parent: UiJsNodeId,
+    child: UiJsNodeId,
+    before: Option<UiJsNodeId>,
+) {
+    let Some(child_entity) = tree.entity(child) else {
+        return;
+    };
+    if let Some(parent_entity) = tree.entity(parent) {
+        let index = tree.attach(parent, child, before);
+        commands
+            .entity(parent_entity)
+            .insert_child(index, child_entity);
     } else {
-        tree.nodes.get(&parent).map(|node| node.entity)
+        tree.remove_subtree(child);
+        commands.entity(child_entity).try_despawn();
     }
 }
 
@@ -387,41 +428,32 @@ fn spawn_node_entity(
             .id(),
         UiJsTag::SliderThumb => commands.spawn((Node::default(), SliderThumb)).id(),
         UiJsTag::Button => {
-            let events = Arc::clone(&inbox.0);
+            let inbox = inbox.clone();
             commands
                 .spawn((
                     Node::default(),
                     Button,
                     observe(move |_activate: On<Activate>| {
-                        if let Ok(mut guard) = events.lock() {
-                            guard.push((root_entity, UiJsEvent::Press { id }));
-                        }
+                        inbox.push(root_entity, UiJsEvent::Press { id });
                     }),
                 ))
                 .id()
         }
         UiJsTag::Checkbox => {
-            let events = Arc::clone(&inbox.0);
+            let inbox = inbox.clone();
             commands
                 .spawn((
                     Node::default(),
                     Checkbox,
                     observe(move |change: On<ValueChange<bool>>| {
-                        if let Ok(mut guard) = events.lock() {
-                            guard.push((
-                                root_entity,
-                                UiJsEvent::ChangeBool {
-                                    id,
-                                    value: change.value,
-                                },
-                            ));
-                        }
+                        let value = change.value;
+                        inbox.push(root_entity, UiJsEvent::ChangeBool { id, value });
                     }),
                 ))
                 .id()
         }
         UiJsTag::Slider => {
-            let events = Arc::clone(&inbox.0);
+            let inbox = inbox.clone();
             commands
                 .spawn((
                     Node::default(),
@@ -429,15 +461,8 @@ fn spawn_node_entity(
                     SliderRange::new(0.0, 1.0),
                     SliderValue(0.0),
                     observe(move |change: On<ValueChange<f32>>| {
-                        if let Ok(mut guard) = events.lock() {
-                            guard.push((
-                                root_entity,
-                                UiJsEvent::ChangeNumber {
-                                    id,
-                                    value: change.value,
-                                },
-                            ));
-                        }
+                        let value = change.value;
+                        inbox.push(root_entity, UiJsEvent::ChangeNumber { id, value });
                     }),
                 ))
                 .id()

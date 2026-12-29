@@ -3,15 +3,13 @@
 
 use alloc::{boxed::Box, string::String};
 
+use bevy_ecs::entity::Entity;
 use serde::{Deserialize, Serialize};
 
 use crate::style::UiJsStyle;
 
-/// Dense node identifier assigned by the JS runtime (`0` = host root entity).
+/// Dense node identifier assigned by the JS runtime.
 pub type UiJsNodeId = u32;
-
-/// Reserved [`UiJsNodeId`] representing the Bevy root entity mounting a TSX tree.
-pub const UI_JS_ROOT_ID: UiJsNodeId = 0;
 
 /// Element kind created by a TSX tag.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,6 +37,13 @@ pub enum UiJsTag {
 /// One UI tree mutation queued by JS and applied to Bevy ECS entities.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum UiJsOp {
+    /// Lets `id` stand for an existing entity, so that a view can be put into it.
+    Mount {
+        /// Newly allocated node ID.
+        id: UiJsNodeId,
+        /// Entity that gets the view, or `None` for the entity of the script.
+        entity: Option<Entity>,
+    },
     /// Spawns a new UI entity for `id` with component set for `tag`.
     CreateNode {
         /// Newly allocated node ID.
@@ -46,14 +51,15 @@ pub enum UiJsOp {
         /// Element tag.
         tag: UiJsTag,
     },
-    /// Despawns the UI entity for `id` and removes its mapping.
+    /// Despawns the UI entity for `id` and removes its mapping. The entity of a
+    /// [`UiJsOp::Mount`] stays.
     RemoveNode {
         /// Node ID to remove.
         id: UiJsNodeId,
     },
     /// Appends `child` as the last child of `parent`.
     AppendChild {
-        /// Parent node ID (`UI_JS_ROOT_ID` for the root entity).
+        /// Parent node ID.
         parent: UiJsNodeId,
         /// Child node ID.
         child: UiJsNodeId,
@@ -117,9 +123,14 @@ pub enum UiJsOp {
     },
 }
 
-/// Interaction event emitted by Bevy `bevy_ui_widgets` observers back to JS.
+/// Event sent from Bevy back to JS, mostly by `bevy_ui_widgets` observers.
 #[derive(Clone, Debug, PartialEq)]
 pub enum UiJsEvent {
+    /// The entity of a [`UiJsOp::Mount`] does not exist, so its view ends.
+    Unmount {
+        /// Entity that had the view.
+        entity: Entity,
+    },
     /// A `Button` was clicked or activated via keyboard (`Enter`/`Space`).
     Press {
         /// Target node ID.

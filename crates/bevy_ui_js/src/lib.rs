@@ -66,12 +66,12 @@ pub mod prelude {
         parse_tailwind_classes, JsUiPlugin, UiJsAlign, UiJsDisplay, UiJsEdges, UiJsEvent,
         UiJsExtension, UiJsFlexDirection, UiJsJustify, UiJsLength, UiJsNodeId, UiJsOp,
         UiJsOverflow, UiJsPosition, UiJsRoot, UiJsStyle, UiJsSystems, UiJsTag, UiJsTextAlign,
-        UI_JS_ROOT_ID, UI_JS_TYPES_DTS,
+        UI_JS_TYPES_DTS,
     };
 }
 
 pub use extension::{UiJsExtension, UI_JS_TYPES_DTS};
-pub use ops::{UiJsEvent, UiJsNodeId, UiJsOp, UiJsTag, UI_JS_ROOT_ID};
+pub use ops::{UiJsEvent, UiJsNodeId, UiJsOp, UiJsTag};
 pub use plugin::{JsUiPlugin, UiJsRoot, UiJsSystems};
 pub use style::{
     UiJsAlign, UiJsDisplay, UiJsEdges, UiJsFlexDirection, UiJsJustify, UiJsLength, UiJsOverflow,

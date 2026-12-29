@@ -19,7 +19,11 @@ declare module "bevy/ui" {
   export function batch<T>(fn: () => T): T;
   export function untrack<T>(fn: () => T): T;
   export function onCleanup(fn: () => void): void;
-  export function mount(root: () => UiElement): void;
+  /**
+   * Shows a view in the entity of this script, or in `entity`, such as `"42v1"`. It replaces the
+   * view that this script has there, and ends when the entity is despawned.
+   */
+  export function mount(root: () => UiElement, entity?: string): void;
 
   export type UiLength = number | string;
   export type UiEdges =
