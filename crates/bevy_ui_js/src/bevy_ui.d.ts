@@ -125,6 +125,11 @@ declare module "bevy/ui" {
     onPress?: () => void;
   }
 
+  export interface EmbedProps {
+    /** The entity, such as `"42v1"`. */
+    entity: string;
+  }
+
   export interface InputProps {
     className?: MaybeReactive<string>;
     style?: MaybeReactive<UiStyle>;
@@ -180,6 +185,11 @@ declare module "bevy/ui" {
    * `<Text>Press <Text className="font-bold">enter</Text></Text>`. What it does not set stays the same.
    */
   export function Text(props: BaseProps): UiElement;
+  /**
+   * Shows an entity that other code fills, such as a script that mounts a view into it. The entity
+   * belongs to this element from then on, and is despawned together with it.
+   */
+  export function Embed(props: EmbedProps): UiElement;
   export function Scroll(props: ScrollProps): UiElement;
   export function Button(props: ButtonProps): UiElement;
   /** A text field with a single line. */

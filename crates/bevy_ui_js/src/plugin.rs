@@ -9,6 +9,7 @@ use bevy_color::Color;
 use bevy_ecs::{
     component::Component,
     entity::Entity,
+    hierarchy::ChildOf,
     lifecycle::RemovedComponents,
     observer::On,
     query::{Changed, With},
@@ -81,6 +82,8 @@ struct MountedTree {
     nodes: HashMap<UiJsNodeId, MountedNode>,
     /// Entities of [`UiJsOp::Mount`], which other code spawned and despawns.
     mount_points: HashMap<UiJsNodeId, Entity>,
+    /// Entities of [`UiJsOp::Embed`], which other code spawned. They belong to the views now.
+    embedded: HashMap<UiJsNodeId, Entity>,
     /// Ordered child node IDs per parent.
     children: HashMap<UiJsNodeId, Vec<UiJsNodeId>>,
     /// Current parent node ID for each attached child node.
@@ -89,8 +92,9 @@ struct MountedTree {
 
 impl MountedTree {
     fn entity(&self, id: UiJsNodeId) -> Option<Entity> {
-        let mount_point = self.mount_points.get(&id).copied();
-        mount_point.or_else(|| self.nodes.get(&id).map(|node| node.entity))
+        let node = self.nodes.get(&id).map(|node| node.entity);
+        node.or_else(|| self.embedded.get(&id).copied())
+            .or_else(|| self.mount_points.get(&id).copied())
     }
 
     fn is_text_span(&self, id: UiJsNodeId) -> bool {
@@ -128,11 +132,13 @@ impl MountedTree {
     fn remove_subtree(&mut self, id: UiJsNodeId) -> Option<Entity> {
         self.detach(id);
         self.mount_points.remove(&id);
-        let root = self.nodes.remove(&id).map(|node| node.entity);
+        let node = self.nodes.remove(&id).map(|node| node.entity);
+        let root = node.or_else(|| self.embedded.remove(&id));
         let mut stack = self.children.remove(&id).unwrap_or_default();
         while let Some(child_id) = stack.pop() {
             self.parents.remove(&child_id);
             self.nodes.remove(&child_id);
+            self.embedded.remove(&child_id);
             if let Some(grandchildren) = self.children.remove(&child_id) {
                 stack.extend(grandchildren);
             }
@@ -272,6 +278,10 @@ fn reconcile_ui_js_trees(
     reloaded: Query<Entity, Changed<JsModule>>,
     modules: Query<Entity, With<JsModule>>,
 ) {
+    // What leaves the views is only despawned at the end. Until then, other scripts can still
+    // change their views in it.
+    let mut removed: Vec<Entity> = Vec::new();
+
     // Clean up despawned, removed, unloaded, or hot-reloaded TSX roots before applying fresh ops.
     let stale: Vec<Entity> = trees
         .roots
@@ -281,11 +291,8 @@ fn reconcile_ui_js_trees(
         .collect();
     for entity in removed_modules.read().chain(reloaded.iter()).chain(stale) {
         if let Some(old_tree) = trees.roots.remove(&entity) {
-            for (_, node) in old_tree.nodes {
-                if let Ok(mut ec) = commands.get_entity(node.entity) {
-                    ec.try_despawn();
-                }
-            }
+            removed.extend(old_tree.nodes.into_values().map(|node| node.entity));
+            removed.extend(old_tree.embedded.into_values());
             if runtimes.get(entity).is_none()
                 && let Ok(mut ec) = commands.get_entity(entity)
             {
@@ -296,15 +303,13 @@ fn reconcile_ui_js_trees(
 
     // A view ends together with the entity that it was mounted into.
     for (&root_entity, tree) in &mut trees.roots {
-        let gone: Vec<(UiJsNodeId, Entity)> = tree
-            .mount_points
-            .iter()
-            .map(|(&id, &entity)| (id, entity))
-            .filter(|(_, entity)| commands.get_spawned_entity(*entity).is_err())
-            .collect();
-        for (id, entity) in gone {
+        for (id, entity) in despawned(&mut commands, &tree.mount_points) {
             tree.remove_subtree(id);
             inbox.push(root_entity, UiJsEvent::Unmount { entity });
+        }
+        // Without this, the views after it would end up in the wrong place.
+        for (id, _) in despawned(&mut commands, &tree.embedded) {
+            tree.remove_subtree(id);
         }
     }
 
@@ -318,15 +323,33 @@ fn reconcile_ui_js_trees(
         }
         let tree = trees.roots.entry(root_entity).or_default();
         for op in ops {
-            apply_ui_op(&mut commands, root_entity, tree, &inbox, op);
+            apply_ui_op(&mut commands, root_entity, tree, &mut removed, &inbox, op);
         }
     }
+
+    for entity in removed {
+        if let Ok(mut ec) = commands.get_entity(entity) {
+            ec.try_despawn();
+        }
+    }
+}
+
+/// Lists those of `entities` that do not exist anymore.
+fn despawned(
+    commands: &mut Commands,
+    entities: &HashMap<UiJsNodeId, Entity>,
+) -> Vec<(UiJsNodeId, Entity)> {
+    let entities = entities.iter().map(|(&id, &entity)| (id, entity));
+    entities
+        .filter(|(_, entity)| commands.get_spawned_entity(*entity).is_err())
+        .collect()
 }
 
 fn apply_ui_op(
     commands: &mut Commands,
     root_entity: Entity,
     tree: &mut MountedTree,
+    removed: &mut Vec<Entity>,
     inbox: &UiJsEventInbox,
     op: UiJsOp,
 ) {
@@ -347,6 +370,12 @@ fn apply_ui_op(
                 }
             }
         }
+        UiJsOp::Embed { id, entity } => match commands.get_spawned_entity(entity) {
+            Ok(_) => {
+                tree.embedded.insert(id, entity);
+            }
+            Err(err) => error!(target: "bevy_ui_js", error = %err, "cannot embed an entity"),
+        },
         UiJsOp::CreateNode { id, tag } => {
             let entity = spawn_node_entity(commands, root_entity, id, tag, inbox);
             tree.nodes.insert(
@@ -365,18 +394,19 @@ fn apply_ui_op(
             if let Some(entity) = tree.remove_subtree(id)
                 && let Ok(mut ec) = commands.get_entity(entity)
             {
-                ec.try_despawn();
+                ec.try_remove::<ChildOf>();
+                removed.push(entity);
             }
         }
         UiJsOp::AppendChild { parent, child } => {
-            attach_node(commands, tree, parent, child, None);
+            attach_node(commands, tree, removed, parent, child, None);
         }
         UiJsOp::InsertBefore {
             parent,
             child,
             before,
         } => {
-            attach_node(commands, tree, parent, child, Some(before));
+            attach_node(commands, tree, removed, parent, child, Some(before));
         }
         UiJsOp::SetText { id, text } => {
             if let Some(node) = tree.nodes.get(&id) {
@@ -488,11 +518,12 @@ fn apply_ui_op(
 
 /// Puts `child` into `parent`, in front of `before` or at the end.
 ///
-/// If `parent` is gone, `child` is despawned, because a node without a parent would show up as a
+/// If `parent` is gone, `child` is removed too, because a node without a parent would show up as a
 /// view of its own.
 fn attach_node(
     commands: &mut Commands,
     tree: &mut MountedTree,
+    removed: &mut Vec<Entity>,
     parent: UiJsNodeId,
     child: UiJsNodeId,
     before: Option<UiJsNodeId>,
@@ -510,7 +541,7 @@ fn attach_node(
         }
     } else {
         tree.remove_subtree(child);
-        commands.entity(child_entity).try_despawn();
+        removed.push(child_entity);
     }
 }
 

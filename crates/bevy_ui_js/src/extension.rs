@@ -28,7 +28,7 @@ const MODULE_BEVY_UI: &str = r#"
 const api = globalThis[Symbol.for("bevy.ui.api")];
 export const {
   signal, memo, effect, batch, untrack, onCleanup, mount,
-  View, Text, Scroll, Button, Input, TextArea, Checkbox, Slider, SliderThumb, Show, For,
+  View, Text, Embed, Scroll, Button, Input, TextArea, Checkbox, Slider, SliderThumb, Show, For,
   Fragment,
 } = api;
 "#;

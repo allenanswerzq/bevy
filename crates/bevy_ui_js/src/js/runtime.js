@@ -395,16 +395,22 @@
   // The owner of each mounted view by its entity. `null` stands for the script's own entity.
   const mountOwners = new Map();
 
+  /** Returns the ID for a new node, which is removed when the current owner ends. */
+  function allocId() {
+    const id = nextNodeId++;
+    onCleanup(() => emitOp(JSON.stringify({ RemoveNode: { id } })));
+    return id;
+  }
+
   // Inside a text, everything is a part of it.
   function allocNode(tag, parentId) {
-    const id = nextNodeId++;
+    const id = allocId();
     const isPart = textNodes.has(parentId);
     if (isPart || tag === "Text") textNodes.add(id);
     emitOp(JSON.stringify({ CreateNode: { id, tag: isPart ? "TextSpan" : tag } }));
     onCleanup(() => {
       handlers.delete(id);
       textNodes.delete(id);
-      emitOp(JSON.stringify({ RemoveNode: { id } }));
     });
     return id;
   }
@@ -619,6 +625,12 @@
       const rendered = untrack(() => type(props));
       return mountChild(parentId, rendered, beforeId);
     }
+    if (type === "Embed") {
+      const id = allocId();
+      emitOp(JSON.stringify({ Embed: { id, entity: props.entity } }));
+      attach(parentId, id, beforeId);
+      return [id];
+    }
 
     // Native Bevy tag ("View", "Text", "Button", "Input", "TextArea", "Checkbox", "Slider", "SliderThumb", "Scroll")
     const id = allocNode(type, parentId);
@@ -712,6 +724,7 @@
 
   function View(props) { return jsx("View", props); }
   function Text(props) { return jsx("Text", props); }
+  function Embed(props) { return jsx("Embed", props); }
   function Scroll(props) { return jsx("Scroll", props); }
   function Button(props) { return jsx("Button", props); }
   function Input(props) { return jsx("Input", props); }
@@ -729,9 +742,8 @@
     mountOwners.set(entity, owner);
     runWithOwner(owner, () => {
       const tree = typeof rootFn === "function" ? rootFn() : rootFn;
-      const id = nextNodeId++;
+      const id = allocId();
       emitOp(JSON.stringify({ Mount: { id, entity } }));
-      onCleanup(() => emitOp(JSON.stringify({ RemoveNode: { id } })));
       mountChild(id, tree, null);
     });
   }
@@ -757,7 +769,7 @@
   const api = {
     signal, memo, effect, batch, untrack, onCleanup, mount,
     jsx, jsxs: jsx, Fragment,
-    View, Text, Scroll, Button, Input, TextArea, Checkbox, Slider, SliderThumb, Show, For,
+    View, Text, Embed, Scroll, Button, Input, TextArea, Checkbox, Slider, SliderThumb, Show, For,
   };
   return { api, dispatchEvent };
 })

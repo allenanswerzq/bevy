@@ -51,6 +51,14 @@ pub enum UiJsOp {
         /// Entity that gets the view, or `None` for the entity of the script.
         entity: Option<Entity>,
     },
+    /// Lets `id` stand for an existing entity, so that it can be put into a view. From then on, it
+    /// belongs to the view.
+    Embed {
+        /// Newly allocated node ID.
+        id: UiJsNodeId,
+        /// Entity to show.
+        entity: Entity,
+    },
     /// Spawns a new UI entity for `id` with component set for `tag`.
     CreateNode {
         /// Newly allocated node ID.
