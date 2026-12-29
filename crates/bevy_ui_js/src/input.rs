@@ -86,12 +86,11 @@ impl TextEditor<'_> {
         layout.len()
     }
 
-    /// Returns the top of the line that the cursor is in, and how far the text is scrolled down.
-    fn vertical_position(&mut self, field: &mut EditableText) -> (Option<f64>, f32) {
+    /// Returns the top of the line that the cursor is in.
+    fn cursor_line(&mut self, field: &mut EditableText) -> Option<f64> {
         let editor = &mut field.editor;
         editor.refresh_layout(&mut self.fonts, &mut self.layouts);
-        let line = editor.cursor_geometry(0.0).map(|cursor| cursor.y0);
-        (line, field.viewport.offset.y)
+        Some(editor.cursor_geometry(0.0)?.y0)
     }
 }
 
@@ -155,8 +154,7 @@ fn handle_enter(
     press.propagate(false);
 }
 
-/// Lets the parents of a text field have an arrow key that leads to no other line, and one that
-/// scrolls with control held if there is nothing to scroll.
+/// Lets the parents of a text field have an arrow key that leads to no other line.
 fn pass_on_unused_arrows(
     mut press: On<FocusedInput<KeyboardInput>>,
     mut fields: Query<&mut EditableText, With<ScriptInput>>,
@@ -170,20 +168,17 @@ fn pass_on_unused_arrows(
         return;
     };
     let edits = &mut field.pending_edits;
-    let Some(arrow) = edits.pop_if(|edit| {
-        matches!(
-            edit,
-            TextEdit::Up(false) | TextEdit::Down(false) | TextEdit::ScrollByLines(_)
-        )
-    }) else {
+    let Some(arrow) =
+        edits.pop_if(|edit| matches!(edit, TextEdit::Up(false) | TextEdit::Down(false)))
+    else {
         return;
     };
     // The cursor may still have to move for the keys before this one.
     editor.apply_edits(&mut field);
-    let position = editor.vertical_position(&mut field);
+    let line = editor.cursor_line(&mut field);
     field.queue_edit(arrow);
     editor.apply_edits(&mut field);
-    press.propagate(editor.vertical_position(&mut field) == position);
+    press.propagate(editor.cursor_line(&mut field) == line);
 }
 
 /// Makes each text field with several lines as high as its text, including what was typed in this
