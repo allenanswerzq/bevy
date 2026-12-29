@@ -89,6 +89,7 @@ declare module "bevy/ui" {
     fontStyle?: "normal" | "italic";
     textAlign?: "left" | "center" | "right" | "justify";
     wordBreak?: "normal" | "break-word" | "break-all";
+    whiteSpace?: "normal" | "nowrap";
   }
 
   export type UiChild =
@@ -106,10 +107,17 @@ declare module "bevy/ui" {
     readonly __uiElement: true;
   }
 
-  export interface BaseProps {
+  export interface BaseProps<Handle = ViewHandle> {
     className?: MaybeReactive<string>;
     style?: MaybeReactive<UiStyle>;
     children?: UiChild;
+    /** Runs once, with what controls this view. */
+    ref?: (handle: Handle) => void;
+  }
+
+  export interface ViewHandle {
+    /** Scrolls the views around this one, only as far as it takes to see it. */
+    scrollIntoView(): void;
   }
 
   export interface ButtonProps extends BaseProps {
@@ -141,14 +149,12 @@ declare module "bevy/ui" {
     maxLines?: MaybeReactive<number>;
   }
 
-  export interface ScrollProps extends BaseProps {
+  export interface ScrollProps extends BaseProps<ScrollHandle> {
     /** Starts at the end, and follows it as the content grows until the user scrolls up. */
     stickToEnd?: boolean;
-    /** Runs once, with what controls this view. */
-    ref?: (handle: ScrollHandle) => void;
   }
 
-  export interface ScrollHandle {
+  export interface ScrollHandle extends ViewHandle {
     /** Shows the end of the content. With `stickToEnd`, the view follows it again. */
     scrollToEnd(): void;
   }

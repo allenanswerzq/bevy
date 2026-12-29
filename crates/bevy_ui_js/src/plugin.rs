@@ -28,8 +28,8 @@ use bevy_ui::{
     widget::{update_editable_text_content_size, Text},
     AlignItems, AlignSelf, BackgroundColor, BorderColor, BorderRadius, Checked, ComputedNode,
     Display, FlexDirection, FlexWrap, GhostNode, InteractionDisabled, JustifyContent, Node,
-    Overflow, OverflowAxis, PositionType, RepeatedGridTrack, ScrollPosition, StickToEnd, UiRect,
-    UiSystems, Val, ZIndex,
+    Overflow, OverflowAxis, PositionType, RepeatedGridTrack, ScrollIntoView, ScrollPosition,
+    StickToEnd, UiRect, UiSystems, Val, ZIndex,
 };
 use bevy_ui_widgets::{
     observe, Activate, Button, ButtonPlugin, Checkbox, CheckboxPlugin, ScrollArea,
@@ -44,7 +44,8 @@ use crate::{
     ops::{UiJsEvent, UiJsNodeId, UiJsOp, UiJsTag},
     style::{
         UiJsAlign, UiJsDisplay, UiJsEdges, UiJsFlexDirection, UiJsFontStyle, UiJsJustify,
-        UiJsLength, UiJsOverflow, UiJsPosition, UiJsStyle, UiJsTextAlign, UiJsWordBreak,
+        UiJsLength, UiJsOverflow, UiJsPosition, UiJsStyle, UiJsTextAlign, UiJsWhiteSpace,
+        UiJsWordBreak,
     },
     tailwind::parse_tailwind_classes,
 };
@@ -223,6 +224,7 @@ impl Plugin for JsUiPlugin {
                     .before(update_editable_text_content_size)
                     // Scripts also run in apps without a UI, which have no fonts.
                     .run_if(resource_exists::<FontCx>),
+                scroll_into_view.in_set(UiSystems::PostLayout),
             ),
         );
     }
@@ -444,6 +446,11 @@ fn apply_ui_op(
                 commands.entity(node.entity).insert(StickToEnd::default());
             }
         }
+        UiJsOp::ScrollIntoView { id } => {
+            if let Some(node) = tree.nodes.get(&id) {
+                commands.entity(node.entity).insert(ScrollsIntoView);
+            }
+        }
         UiJsOp::ScrollToEnd { id } => {
             if let Some(node) = tree.nodes.get(&id) {
                 commands.entity(node.entity).queue(scroll_to_end);
@@ -582,6 +589,18 @@ fn spawn_node_entity(
                 ))
                 .id()
         }
+    }
+}
+
+/// Marks a node that a script wants to be seen.
+#[derive(Component)]
+struct ScrollsIntoView;
+
+/// Runs after the layout, because only that knows where a new node is.
+fn scroll_into_view(nodes: Query<Entity, With<ScrollsIntoView>>, mut commands: Commands) {
+    for node in &nodes {
+        commands.entity(node).remove::<ScrollsIntoView>();
+        commands.trigger(ScrollIntoView::new(node));
     }
 }
 
@@ -822,7 +841,8 @@ fn apply_box_style(commands: &mut Commands, node: &mut MountedNode) {
         node.applied.border_color = false;
     }
 
-    let is_text_layout_set = style.text_align.is_some() || style.word_break.is_some();
+    let is_text_layout_set =
+        style.text_align.is_some() || style.word_break.is_some() || style.white_space.is_some();
     if is_text_layout_set || node.applied.text_layout {
         let justify = match style.text_align {
             Some(UiJsTextAlign::Left) => Justify::Left,
@@ -831,11 +851,12 @@ fn apply_box_style(commands: &mut Commands, node: &mut MountedNode) {
             Some(UiJsTextAlign::Justify) => Justify::Justified,
             None => Justify::default(),
         };
-        let linebreak = match style.word_break {
-            Some(UiJsWordBreak::Normal) => LineBreak::WordBoundary,
-            Some(UiJsWordBreak::BreakWord) => LineBreak::WordOrCharacter,
-            Some(UiJsWordBreak::BreakAll) => LineBreak::AnyCharacter,
-            None => default_line_break(node.tag),
+        let linebreak = match (style.white_space, style.word_break) {
+            (Some(UiJsWhiteSpace::Nowrap), _) => LineBreak::NoWrap,
+            (_, Some(UiJsWordBreak::Normal)) => LineBreak::WordBoundary,
+            (_, Some(UiJsWordBreak::BreakWord)) => LineBreak::WordOrCharacter,
+            (_, Some(UiJsWordBreak::BreakAll)) => LineBreak::AnyCharacter,
+            (_, None) => default_line_break(node.tag),
         };
         ec.insert(TextLayout { justify, linebreak });
         node.applied.text_layout = is_text_layout_set;

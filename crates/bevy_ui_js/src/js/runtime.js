@@ -383,6 +383,7 @@
     if (raw.fontStyle != null) out.fontStyle = raw.fontStyle;
     if (raw.textAlign != null) out.textAlign = raw.textAlign;
     if (raw.wordBreak != null) out.wordBreak = raw.wordBreak;
+    if (raw.whiteSpace != null) out.whiteSpace = raw.whiteSpace;
     return out;
   }
 
@@ -451,6 +452,17 @@
         emitOp(JSON.stringify({ SetDisabled: { id, disabled: !!d } }));
       });
     }
+  }
+
+  /** Returns what `ref` gets. */
+  function createHandle(id, type) {
+    const handle = {
+      scrollIntoView: () => emitOp(JSON.stringify({ ScrollIntoView: { id } })),
+    };
+    if (type === "Scroll") {
+      handle.scrollToEnd = () => emitOp(JSON.stringify({ ScrollToEnd: { id } }));
+    }
+    return handle;
   }
 
   function mountChild(parentId, child, beforeId) {
@@ -611,6 +623,7 @@
     // Native Bevy tag ("View", "Text", "Button", "Input", "TextArea", "Checkbox", "Slider", "SliderThumb", "Scroll")
     const id = allocNode(type, parentId);
     applyCommonProps(id, props);
+    props.ref?.(createHandle(id, type));
 
     if (type === "Text") {
       if (hasElementChild(props.children)) {
@@ -653,7 +666,6 @@
         if (props.autoFocus) emitOp(JSON.stringify({ AutoFocus: { id } }));
       } else if (type === "Scroll") {
         if (props.stickToEnd) emitOp(JSON.stringify({ StickToEnd: { id } }));
-        props.ref?.({ scrollToEnd: () => emitOp(JSON.stringify({ ScrollToEnd: { id } })) });
       } else if (type === "Checkbox") {
         if (typeof props.onChange === "function") handlers.set(id, { onChange: props.onChange });
         if (props.checked !== undefined) {

@@ -180,6 +180,16 @@ pub enum UiJsWordBreak {
     BreakAll,
 }
 
+/// Whether text that is too long for its line goes on in the next one (`white-space`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum UiJsWhiteSpace {
+    /// It does.
+    Normal,
+    /// It stays in one line, whatever [`UiJsWordBreak`] says.
+    Nowrap,
+}
+
 /// Declarative style properties produced by Tailwind classes and/or inline `style`.
 ///
 /// Colors are stored as straight sRGB `[r, g, b, a]` floats in `0.0..=1.0`.
@@ -258,6 +268,8 @@ pub struct UiJsStyle {
     pub text_align: Option<UiJsTextAlign>,
     /// Where lines break (`break-normal`, `break-words`, `break-all`).
     pub word_break: Option<UiJsWordBreak>,
+    /// Whether lines break at all (`whitespace-normal`, `whitespace-nowrap`).
+    pub white_space: Option<UiJsWhiteSpace>,
 }
 
 impl UiJsStyle {
@@ -304,6 +316,7 @@ impl UiJsStyle {
             font_style,
             text_align,
             word_break,
+            white_space,
         );
         self.inset.merge(&overlay.inset);
         self.padding.merge(&overlay.padding);

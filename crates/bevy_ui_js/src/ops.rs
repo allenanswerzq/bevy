@@ -139,6 +139,11 @@ pub enum UiJsOp {
         /// Target node ID.
         id: UiJsNodeId,
     },
+    /// Scrolls the `Scroll` nodes around a node until it can be seen.
+    ScrollIntoView {
+        /// Target node ID.
+        id: UiJsNodeId,
+    },
     /// Shows the end of the content of a `Scroll` node.
     ScrollToEnd {
         /// Target node ID.
