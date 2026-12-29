@@ -136,6 +136,13 @@ declare module "bevy/ui" {
   export interface ScrollProps extends BaseProps {
     /** Starts at the end, and follows it as the content grows until the user scrolls up. */
     stickToEnd?: boolean;
+    /** Runs once, with what controls this view. */
+    ref?: (handle: ScrollHandle) => void;
+  }
+
+  export interface ScrollHandle {
+    /** Shows the end of the content. With `stickToEnd`, the view follows it again. */
+    scrollToEnd(): void;
   }
 
   export interface CheckboxProps extends BaseProps {

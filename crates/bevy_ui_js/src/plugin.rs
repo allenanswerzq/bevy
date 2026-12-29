@@ -17,7 +17,7 @@ use bevy_ecs::{
     resource::Resource,
     schedule::{IntoScheduleConfigs, SystemSet},
     system::{Commands, NonSendMut, Query, Res, ResMut},
-    world::World,
+    world::{EntityWorldMut, World},
 };
 use bevy_input::keyboard::{Key, KeyboardInput};
 use bevy_input_focus::{AutoFocus, FocusedInput};
@@ -29,9 +29,9 @@ use bevy_text::{
 };
 use bevy_ui::{
     widget::Text, AlignItems, AlignSelf, BackgroundColor, BorderColor, BorderRadius, Checked,
-    Display, FlexDirection, FlexWrap, GhostNode, InteractionDisabled, JustifyContent, Node,
-    Overflow, OverflowAxis, PositionType, RepeatedGridTrack, StickToEnd, UiRect, UiSystems, Val,
-    ZIndex,
+    ComputedNode, Display, FlexDirection, FlexWrap, GhostNode, InteractionDisabled, JustifyContent,
+    Node, Overflow, OverflowAxis, PositionType, RepeatedGridTrack, ScrollPosition, StickToEnd,
+    UiRect, UiSystems, Val, ZIndex,
 };
 use bevy_ui_widgets::{
     observe, Activate, Button, ButtonPlugin, Checkbox, CheckboxPlugin, Slider, SliderPlugin,
@@ -423,6 +423,11 @@ fn apply_ui_op(
                 commands.entity(node.entity).insert(StickToEnd::default());
             }
         }
+        UiJsOp::ScrollToEnd { id } => {
+            if let Some(node) = tree.nodes.get(&id) {
+                commands.entity(node.entity).queue(scroll_to_end);
+            }
+        }
         UiJsOp::SetChecked { id, checked } => {
             if let Some(node) = tree.nodes.get(&id) {
                 let mut ec = commands.entity(node.entity);
@@ -589,6 +594,16 @@ fn submit_on_enter(
     input.send_text(&field, &inbox);
     inbox.push(input.root_entity, UiJsEvent::Submit { id: input.id });
     press.propagate(false);
+}
+
+fn scroll_to_end(mut view: EntityWorldMut) {
+    let Some(node) = view.get::<ComputedNode>() else {
+        return;
+    };
+    let end = node.max_scroll_position().y * node.inverse_scale_factor();
+    if let Some(mut position) = view.get_mut::<ScrollPosition>() {
+        position.y = end;
+    }
 }
 
 fn apply_merged_style(commands: &mut Commands, node: &mut MountedNode) {

@@ -640,6 +640,7 @@
         if (props.autoFocus) emitOp(JSON.stringify({ AutoFocus: { id } }));
       } else if (type === "Scroll") {
         if (props.stickToEnd) emitOp(JSON.stringify({ StickToEnd: { id } }));
+        props.ref?.({ scrollToEnd: () => emitOp(JSON.stringify({ ScrollToEnd: { id } })) });
       } else if (type === "Checkbox") {
         if (typeof props.onChange === "function") handlers.set(id, { onChange: props.onChange });
         if (props.checked !== undefined) {

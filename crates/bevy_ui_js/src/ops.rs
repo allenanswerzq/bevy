@@ -127,6 +127,11 @@ pub enum UiJsOp {
         /// Target node ID.
         id: UiJsNodeId,
     },
+    /// Shows the end of the content of a `Scroll` node.
+    ScrollToEnd {
+        /// Target node ID.
+        id: UiJsNodeId,
+    },
     /// Sets the checked state of a `Checkbox` node.
     SetChecked {
         /// Target node ID.
