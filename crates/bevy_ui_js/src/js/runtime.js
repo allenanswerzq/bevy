@@ -608,7 +608,7 @@
       return mountChild(parentId, rendered, beforeId);
     }
 
-    // Native Bevy tag ("View", "Text", "Button", "Input", "Checkbox", "Slider", "SliderThumb", "Scroll")
+    // Native Bevy tag ("View", "Text", "Button", "Input", "TextArea", "Checkbox", "Slider", "SliderThumb", "Scroll")
     const id = allocNode(type, parentId);
     applyCommonProps(id, props);
 
@@ -625,7 +625,7 @@
     } else {
       if (type === "Button" && typeof props.onPress === "function") {
         handlers.set(id, { onPress: props.onPress });
-      } else if (type === "Input") {
+      } else if (type === "Input" || type === "TextArea") {
         // The text in the field, as far as this script knows.
         let text = "";
         handlers.set(id, {
@@ -645,6 +645,11 @@
         bindValue(props.placeholder, (v) => {
           emitOp(JSON.stringify({ SetPlaceholder: { id, placeholder: String(v ?? "") } }));
         });
+        if (type === "TextArea") {
+          bindValue(props.maxLines, (lines) => {
+            emitOp(JSON.stringify({ SetMaxLines: { id, max_lines: lines ?? null } }));
+          });
+        }
         if (props.autoFocus) emitOp(JSON.stringify({ AutoFocus: { id } }));
       } else if (type === "Scroll") {
         if (props.stickToEnd) emitOp(JSON.stringify({ StickToEnd: { id } }));
@@ -698,6 +703,7 @@
   function Scroll(props) { return jsx("Scroll", props); }
   function Button(props) { return jsx("Button", props); }
   function Input(props) { return jsx("Input", props); }
+  function TextArea(props) { return jsx("TextArea", props); }
   function Checkbox(props) { return jsx("Checkbox", props); }
   function Slider(props) { return jsx("Slider", props); }
   function SliderThumb(props) { return jsx("SliderThumb", props); }
@@ -739,7 +745,7 @@
   const api = {
     signal, memo, effect, batch, untrack, onCleanup, mount,
     jsx, jsxs: jsx, Fragment,
-    View, Text, Scroll, Button, Input, Checkbox, Slider, SliderThumb, Show, For,
+    View, Text, Scroll, Button, Input, TextArea, Checkbox, Slider, SliderThumb, Show, For,
   };
   return { api, dispatchEvent };
 })

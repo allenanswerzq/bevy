@@ -5,43 +5,42 @@
 use alloc::{string::String, sync::Arc, vec::Vec};
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
-use bevy_clipboard::Clipboard;
 use bevy_color::Color;
 use bevy_ecs::{
     component::Component,
     entity::Entity,
-    event::EntityEvent,
     lifecycle::RemovedComponents,
     observer::On,
-    query::{Changed, With, Without},
+    query::{Changed, With},
     resource::Resource,
-    schedule::{IntoScheduleConfigs, SystemSet},
-    system::{Commands, NonSendMut, Query, Res, ResMut},
+    schedule::{common_conditions::resource_exists, IntoScheduleConfigs, SystemSet},
+    system::{Commands, NonSendMut, Query, Res},
     world::{EntityWorldMut, World},
 };
-use bevy_input::keyboard::{Key, KeyboardInput};
-use bevy_input_focus::{AutoFocus, FocusedInput};
+use bevy_input_focus::AutoFocus;
 use bevy_js::{JsAppExt, JsImportMap, JsModule, JsRuntimes, JsSystems};
 use bevy_platform::{collections::HashMap, sync::Mutex};
 use bevy_text::{
-    EditableText, FontCx, FontSize, FontStyle, FontWeight, Justify, LayoutCx, LineBreak,
-    Placeholder, TextColor, TextEdit, TextEditChange, TextFont, TextLayout, TextSpan,
+    EditableText, FontCx, FontSize, FontStyle, FontWeight, Justify, LineBreak, Placeholder,
+    TextColor, TextEdit, TextFont, TextLayout, TextSpan,
 };
 use bevy_ui::{
-    widget::Text, AlignItems, AlignSelf, BackgroundColor, BorderColor, BorderRadius, Checked,
-    ComputedNode, Display, FlexDirection, FlexWrap, GhostNode, InteractionDisabled, JustifyContent,
-    Node, Overflow, OverflowAxis, PositionType, RepeatedGridTrack, ScrollPosition, StickToEnd,
-    UiRect, UiSystems, Val, ZIndex,
+    widget::{update_editable_text_content_size, Text},
+    AlignItems, AlignSelf, BackgroundColor, BorderColor, BorderRadius, Checked, ComputedNode,
+    Display, FlexDirection, FlexWrap, GhostNode, InteractionDisabled, JustifyContent, Node,
+    Overflow, OverflowAxis, PositionType, RepeatedGridTrack, ScrollPosition, StickToEnd, UiRect,
+    UiSystems, Val, ZIndex,
 };
 use bevy_ui_widgets::{
     observe, Activate, Button, ButtonPlugin, Checkbox, CheckboxPlugin, ScrollArea,
     ScrollAreaPlugin, Slider, SliderPlugin, SliderRange, SliderStep, SliderThumb, SliderValue,
-    TextInput, ValueChange,
+    ValueChange,
 };
 use tracing::error;
 
 use crate::{
     extension::UiJsExtension,
+    input::{fit_text_areas, script_input, ScriptTextArea},
     ops::{UiJsEvent, UiJsNodeId, UiJsOp, UiJsTag},
     style::{
         UiJsAlign, UiJsDisplay, UiJsEdges, UiJsFlexDirection, UiJsFontStyle, UiJsJustify,
@@ -66,39 +65,13 @@ pub struct UiJsSystems;
 
 /// Thread-safe inbox of the [`UiJsEvent`]s that each script gets on the next [`Update`].
 #[derive(Resource, Clone, Default)]
-struct UiJsEventInbox(Arc<Mutex<Vec<(Entity, UiJsEvent)>>>);
+pub(crate) struct UiJsEventInbox(Arc<Mutex<Vec<(Entity, UiJsEvent)>>>);
 
 impl UiJsEventInbox {
-    fn push(&self, root_entity: Entity, event: UiJsEvent) {
+    pub(crate) fn push(&self, root_entity: Entity, event: UiJsEvent) {
         if let Ok(mut events) = self.0.lock() {
             events.push((root_entity, event));
         }
-    }
-}
-
-/// Connects the text field of an [`UiJsTag::Input`] to its script.
-#[derive(Component)]
-struct ScriptInput {
-    root_entity: Entity,
-    id: UiJsNodeId,
-    /// The text that the script got last. Bevy also reports a change when only the cursor moved,
-    /// and the script must not get the same text twice.
-    sent_text: String,
-}
-
-impl ScriptInput {
-    /// Tells the script about the text in `field` unless it knows it.
-    fn send_text(&mut self, field: &EditableText, inbox: &UiJsEventInbox) {
-        let text = field.value();
-        if self.sent_text == text {
-            return;
-        }
-        self.sent_text = text.into_owned();
-        let event = UiJsEvent::ChangeText {
-            id: self.id,
-            value: self.sent_text.clone(),
-        };
-        inbox.push(self.root_entity, event);
     }
 }
 
@@ -212,8 +185,8 @@ struct UiJsTrees {
 /// Bevy plugin mounting TSX [`JsModule`]s attached to [`UiJsRoot`] entities
 /// directly onto `bevy_ui` and `bevy_ui_widgets` ECS entities.
 ///
-/// An `<Input>` only works with `TextInputPlugin` of `bevy_ui_widgets`, which `DefaultPlugins`
-/// include. This plugin does not add it, because it does not run without `UiPlugin`.
+/// `<Input>` and `<TextArea>` only work with `TextInputPlugin` of `bevy_ui_widgets`, which
+/// `DefaultPlugins` include. This plugin does not add it, because it does not run without `UiPlugin`.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct JsUiPlugin;
 
@@ -241,9 +214,16 @@ impl Plugin for JsUiPlugin {
         app.add_systems(Update, dispatch_ui_js_events.after(JsSystems));
         app.add_systems(
             PostUpdate,
-            reconcile_ui_js_trees
-                .in_set(UiJsSystems)
-                .before(UiSystems::Prepare),
+            (
+                reconcile_ui_js_trees
+                    .in_set(UiJsSystems)
+                    .before(UiSystems::Prepare),
+                fit_text_areas
+                    .in_set(UiSystems::Content)
+                    .before(update_editable_text_content_size)
+                    // Scripts also run in apps without a UI, which have no fonts.
+                    .run_if(resource_exists::<FontCx>),
+            ),
         );
     }
 }
@@ -447,6 +427,13 @@ fn apply_ui_op(
                     .insert(Placeholder::new(placeholder));
             }
         }
+        UiJsOp::SetMaxLines { id, max_lines } => {
+            if let Some(node) = tree.nodes.get(&id) {
+                commands
+                    .entity(node.entity)
+                    .insert(ScriptTextArea { max_lines });
+            }
+        }
         UiJsOp::AutoFocus { id } => {
             if let Some(node) = tree.nodes.get(&id) {
                 commands.entity(node.entity).insert(AutoFocus);
@@ -556,20 +543,17 @@ fn spawn_node_entity(
                 ))
                 .id()
         }
-        UiJsTag::Input => commands
-            .spawn((
+        UiJsTag::Input | UiJsTag::TextArea => {
+            let mut field = commands.spawn((
                 Node::default(),
-                TextInput,
                 TextLayout::linebreak(default_line_break(tag)),
-                ScriptInput {
-                    root_entity,
-                    id,
-                    sent_text: String::new(),
-                },
-                observe(send_changed_text),
-                observe(submit_on_enter),
-            ))
-            .id(),
+                script_input(root_entity, id),
+            ));
+            if tag == UiJsTag::TextArea {
+                field.insert(ScriptTextArea::default());
+            }
+            field.id()
+        }
         UiJsTag::Checkbox => {
             let inbox = inbox.clone();
             commands
@@ -599,42 +583,6 @@ fn spawn_node_entity(
                 .id()
         }
     }
-}
-
-fn send_changed_text(
-    change: On<TextEditChange>,
-    mut fields: Query<(&EditableText, &mut ScriptInput)>,
-    inbox: Res<UiJsEventInbox>,
-) {
-    if let Ok((field, mut input)) = fields.get_mut(change.event_target()) {
-        input.send_text(field, &inbox);
-    }
-}
-
-fn submit_on_enter(
-    mut press: On<FocusedInput<KeyboardInput>>,
-    mut fields: Query<(&mut EditableText, &mut ScriptInput), Without<InteractionDisabled>>,
-    inbox: Res<UiJsEventInbox>,
-    mut font_cx: ResMut<FontCx>,
-    mut layout_cx: ResMut<LayoutCx>,
-    mut clipboard: ResMut<Clipboard>,
-) {
-    let key = &press.input;
-    if key.logical_key != Key::Enter || !key.state.is_pressed() || key.repeat {
-        return;
-    }
-    let Ok((mut field, mut input)) = fields.get_mut(press.focused_entity) else {
-        return;
-    };
-    // An input method uses enter to finish a word.
-    if field.is_composing() {
-        return;
-    }
-    // Text that was typed just before enter belongs to it.
-    field.apply_pending_edits(&mut font_cx, &mut layout_cx, &mut clipboard, |_| true);
-    input.send_text(&field, &inbox);
-    inbox.push(input.root_entity, UiJsEvent::Submit { id: input.id });
-    press.propagate(false);
 }
 
 fn scroll_to_end(mut view: EntityWorldMut) {
@@ -898,6 +846,8 @@ fn apply_box_style(commands: &mut Commands, node: &mut MountedNode) {
 fn default_line_break(tag: UiJsTag) -> LineBreak {
     match tag {
         UiJsTag::Input => LineBreak::NoWrap,
+        // The end of a long word must not be out of sight.
+        UiJsTag::TextArea => LineBreak::WordOrCharacter,
         _ => LineBreak::default(),
     }
 }

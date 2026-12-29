@@ -29,6 +29,8 @@ pub enum UiJsTag {
     Button,
     /// Text field with a single line (`bevy_ui_widgets::TextInput`).
     Input,
+    /// Text field that is as high as its text (`bevy_ui_widgets::TextInput`).
+    TextArea,
     /// Headless toggle checkbox (`bevy_ui_widgets::Checkbox`).
     Checkbox,
     /// Headless numeric range slider (`bevy_ui_widgets::Slider`).
@@ -106,19 +108,26 @@ pub enum UiJsOp {
         /// `true` inserts `InteractionDisabled`.
         disabled: bool,
     },
-    /// Replaces the text of an `Input` node and moves the cursor to its end.
+    /// Replaces the text of an `Input` or `TextArea` node and moves the cursor to its end.
     SetValue {
         /// Target node ID.
         id: UiJsNodeId,
         /// New text.
         value: String,
     },
-    /// Sets the hint that an `Input` node shows while it is empty.
+    /// Sets the hint that an `Input` or `TextArea` node shows while it is empty.
     SetPlaceholder {
         /// Target node ID.
         id: UiJsNodeId,
         /// New hint.
         placeholder: String,
+    },
+    /// Lets a `TextArea` node scroll instead of getting higher.
+    SetMaxLines {
+        /// Target node ID.
+        id: UiJsNodeId,
+        /// How many lines it shows at most, or `None` for all.
+        max_lines: Option<u32>,
     },
     /// Gives a new node the focus, so that it gets all keys.
     AutoFocus {
@@ -184,14 +193,15 @@ pub enum UiJsEvent {
         /// Proposed new numeric value.
         value: f32,
     },
-    /// The text of an `Input` changed.
+    /// The text of an `Input` or `TextArea` changed.
     ChangeText {
         /// Target node ID.
         id: UiJsNodeId,
         /// The whole new text.
         value: String,
     },
-    /// Enter was pressed in an `Input`. A [`UiJsEvent::ChangeText`] with its text comes first.
+    /// Enter was pressed in an `Input` or `TextArea`. A [`UiJsEvent::ChangeText`] with its text
+    /// comes first.
     Submit {
         /// Target node ID.
         id: UiJsNodeId,

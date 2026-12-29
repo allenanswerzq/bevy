@@ -136,6 +136,11 @@ declare module "bevy/ui" {
     onSubmit?: (value: string) => void;
   }
 
+  export interface TextAreaProps extends InputProps {
+    /** The field is as high as its text, up to so many lines. After that, it scrolls. */
+    maxLines?: MaybeReactive<number>;
+  }
+
   export interface ScrollProps extends BaseProps {
     /** Starts at the end, and follows it as the content grows until the user scrolls up. */
     stickToEnd?: boolean;
@@ -173,6 +178,8 @@ declare module "bevy/ui" {
   export function Button(props: ButtonProps): UiElement;
   /** A text field with a single line. */
   export function Input(props: InputProps): UiElement;
+  /** A text field for several lines. Enter with shift, ctrl or alt held starts a new one. */
+  export function TextArea(props: TextAreaProps): UiElement;
   export function Checkbox(props: CheckboxProps): UiElement;
   export function Slider(props: SliderProps): UiElement;
   export function SliderThumb(props: BaseProps): UiElement;
