@@ -96,7 +96,8 @@ declare module "bevy/ui" {
     | boolean
     | null
     | undefined
-    | Accessor<UiChild>
+    // An `Accessor<UiChild>` would refer to itself, which TypeScript turns into `any`.
+    | (() => UiChild)
     | UiChild[];
 
   export interface UiElement {
