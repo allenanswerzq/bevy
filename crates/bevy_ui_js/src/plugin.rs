@@ -24,8 +24,8 @@ use bevy_input_focus::{AutoFocus, FocusedInput};
 use bevy_js::{JsAppExt, JsImportMap, JsModule, JsRuntimes, JsSystems};
 use bevy_platform::{collections::HashMap, sync::Mutex};
 use bevy_text::{
-    EditableText, FontCx, FontSize, FontWeight, Justify, LayoutCx, Placeholder, TextColor,
-    TextEdit, TextEditChange, TextFont, TextLayout,
+    EditableText, FontCx, FontSize, FontStyle, FontWeight, Justify, LayoutCx, Placeholder,
+    TextColor, TextEdit, TextEditChange, TextFont, TextLayout, TextSpan,
 };
 use bevy_ui::{
     widget::Text, AlignItems, AlignSelf, BackgroundColor, BorderColor, BorderRadius, Checked,
@@ -43,8 +43,8 @@ use crate::{
     extension::UiJsExtension,
     ops::{UiJsEvent, UiJsNodeId, UiJsOp, UiJsTag},
     style::{
-        UiJsAlign, UiJsDisplay, UiJsEdges, UiJsFlexDirection, UiJsJustify, UiJsLength,
-        UiJsOverflow, UiJsPosition, UiJsStyle, UiJsTextAlign,
+        UiJsAlign, UiJsDisplay, UiJsEdges, UiJsFlexDirection, UiJsFontStyle, UiJsJustify,
+        UiJsLength, UiJsOverflow, UiJsPosition, UiJsStyle, UiJsTextAlign,
     },
     tailwind::parse_tailwind_classes,
 };
@@ -118,6 +118,11 @@ impl MountedTree {
         mount_point.or_else(|| self.nodes.get(&id).map(|node| node.entity))
     }
 
+    fn is_text_span(&self, id: UiJsNodeId) -> bool {
+        let node = self.nodes.get(&id);
+        node.is_some_and(|node| node.tag == UiJsTag::TextSpan)
+    }
+
     fn detach(&mut self, child: UiJsNodeId) {
         if let Some(old_parent) = self.parents.remove(&child)
             && let Some(siblings) = self.children.get_mut(&old_parent)
@@ -176,7 +181,26 @@ struct MountedNode {
     tag: UiJsTag,
     class_style: UiJsStyle,
     inline_style: UiJsStyle,
+    /// What its text looks like, including what it takes over from the text around it.
+    text_look: TextLook,
     applied: AppliedStyleComponents,
+}
+
+impl MountedNode {
+    fn style(&self) -> UiJsStyle {
+        let mut style = self.class_style.clone();
+        style.merge(&self.inline_style);
+        style
+    }
+}
+
+/// The part of a style that a [`UiJsTag::TextSpan`] takes over from the text around it.
+#[derive(Clone, Copy, Default)]
+struct TextLook {
+    color: Option<[f32; 4]>,
+    font_size: Option<f32>,
+    font_weight: Option<u16>,
+    font_style: Option<UiJsFontStyle>,
 }
 
 #[derive(Default)]
@@ -346,6 +370,7 @@ fn apply_ui_op(
                     tag,
                     class_style: UiJsStyle::default(),
                     inline_style: UiJsStyle::default(),
+                    text_look: TextLook::default(),
                     applied: AppliedStyleComponents::default(),
                 },
             );
@@ -369,19 +394,24 @@ fn apply_ui_op(
         }
         UiJsOp::SetText { id, text } => {
             if let Some(node) = tree.nodes.get(&id) {
-                commands.entity(node.entity).insert(Text::new(text));
+                let mut ec = commands.entity(node.entity);
+                if node.tag == UiJsTag::TextSpan {
+                    ec.insert(TextSpan::new(text));
+                } else {
+                    ec.insert(Text::new(text));
+                }
             }
         }
         UiJsOp::SetClass { id, class_name } => {
             if let Some(node) = tree.nodes.get_mut(&id) {
                 node.class_style = parse_tailwind_classes(&class_name);
-                apply_merged_style(commands, node);
+                apply_style(commands, tree, id);
             }
         }
         UiJsOp::SetStyle { id, style } => {
             if let Some(node) = tree.nodes.get_mut(&id) {
                 node.inline_style = *style;
-                apply_merged_style(commands, node);
+                apply_style(commands, tree, id);
             }
         }
         UiJsOp::SetDisabled { id, disabled } => {
@@ -477,6 +507,9 @@ fn attach_node(
         commands
             .entity(parent_entity)
             .insert_child(index, child_entity);
+        if tree.is_text_span(child) {
+            apply_text_look(commands, tree, child);
+        }
     } else {
         tree.remove_subtree(child);
         commands.entity(child_entity).try_despawn();
@@ -496,6 +529,7 @@ fn spawn_node_entity(
         UiJsTag::Text => commands
             .spawn((Node::default(), Text::new(String::new())))
             .id(),
+        UiJsTag::TextSpan => commands.spawn(TextSpan::default()).id(),
         UiJsTag::Scroll => commands
             .spawn(Node {
                 overflow: Overflow::scroll_y(),
@@ -606,13 +640,78 @@ fn scroll_to_end(mut view: EntityWorldMut) {
     }
 }
 
-fn apply_merged_style(commands: &mut Commands, node: &mut MountedNode) {
-    if node.tag == UiJsTag::Fragment {
+fn apply_style(commands: &mut Commands, tree: &mut MountedTree, id: UiJsNodeId) {
+    let Some(node) = tree.nodes.get_mut(&id) else {
         return;
+    };
+    match node.tag {
+        UiJsTag::Fragment => return,
+        UiJsTag::TextSpan => {}
+        _ => apply_box_style(commands, node),
     }
-    let mut style = node.class_style.clone();
-    style.merge(&node.inline_style);
+    apply_text_look(commands, tree, id);
+}
 
+/// Gives the node `id` the color and the font of its text, and so do all parts inside it that have
+/// none of their own.
+fn apply_text_look(commands: &mut Commands, tree: &mut MountedTree, id: UiJsNodeId) {
+    let around = tree
+        .parents
+        .get(&id)
+        .and_then(|parent| tree.nodes.get(parent))
+        .map(|parent| parent.text_look);
+    let Some(node) = tree.nodes.get_mut(&id) else {
+        return;
+    };
+    let around = around
+        .filter(|_| node.tag == UiJsTag::TextSpan)
+        .unwrap_or_default();
+    let style = node.style();
+    let look = TextLook {
+        color: style.color.or(around.color),
+        font_size: style.font_size.or(around.font_size),
+        font_weight: style.font_weight.or(around.font_weight),
+        font_style: style.font_style.or(around.font_style),
+    };
+    node.text_look = look;
+
+    let mut ec = commands.entity(node.entity);
+    if let Some(color) = look.color {
+        ec.insert(TextColor(to_color(color)));
+        node.applied.text_color = true;
+    } else if node.applied.text_color {
+        ec.insert(TextColor::default());
+        node.applied.text_color = false;
+    }
+
+    if look.font_size.is_some() || look.font_weight.is_some() || look.font_style.is_some() {
+        let mut font = TextFont::default();
+        if let Some(size) = look.font_size {
+            font.font_size = FontSize::Px(size);
+        }
+        if let Some(weight) = look.font_weight {
+            font.weight = FontWeight(weight);
+        }
+        if let Some(UiJsFontStyle::Italic) = look.font_style {
+            font.style = FontStyle::Italic;
+        }
+        ec.insert(font);
+        node.applied.text_font = true;
+    } else if node.applied.text_font {
+        ec.insert(TextFont::default());
+        node.applied.text_font = false;
+    }
+
+    for child in tree.children.get(&id).cloned().unwrap_or_default() {
+        if tree.is_text_span(child) {
+            apply_text_look(commands, tree, child);
+        }
+    }
+}
+
+/// Applies everything of a style except the color and the font of its text.
+fn apply_box_style(commands: &mut Commands, node: &mut MountedNode) {
+    let style = node.style();
     let mut ui_node = Node::default();
     if node.tag == UiJsTag::Scroll {
         ui_node.overflow = Overflow::scroll_y();
@@ -766,29 +865,6 @@ fn apply_merged_style(commands: &mut Commands, node: &mut MountedNode) {
     } else if node.applied.border_color {
         ec.remove::<BorderColor>();
         node.applied.border_color = false;
-    }
-
-    if let Some(color) = style.color {
-        ec.insert(TextColor(to_color(color)));
-        node.applied.text_color = true;
-    } else if node.applied.text_color {
-        ec.insert(TextColor::default());
-        node.applied.text_color = false;
-    }
-
-    if style.font_size.is_some() || style.font_weight.is_some() {
-        let mut font = TextFont::default();
-        if let Some(size) = style.font_size {
-            font.font_size = FontSize::Px(size);
-        }
-        if let Some(weight) = style.font_weight {
-            font.weight = FontWeight(weight);
-        }
-        ec.insert(font);
-        node.applied.text_font = true;
-    } else if node.applied.text_font {
-        ec.insert(TextFont::default());
-        node.applied.text_font = false;
     }
 
     if style.text_align.is_some() || node.applied.text_layout {

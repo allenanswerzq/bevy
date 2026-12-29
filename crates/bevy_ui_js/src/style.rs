@@ -158,6 +158,16 @@ pub enum UiJsJustify {
     SpaceEvenly,
 }
 
+/// Slant of the letters (`font-style`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum UiJsFontStyle {
+    /// Upright letters.
+    Normal,
+    /// Slanted letters.
+    Italic,
+}
+
 /// Declarative style properties produced by Tailwind classes and/or inline `style`.
 ///
 /// Colors are stored as straight sRGB `[r, g, b, a]` floats in `0.0..=1.0`.
@@ -230,6 +240,8 @@ pub struct UiJsStyle {
     pub font_size: Option<f32>,
     /// Font weight (`400` normal, `500` medium, `600` semibold, `700` bold).
     pub font_weight: Option<u16>,
+    /// Slant of the letters (`italic`, `not-italic`).
+    pub font_style: Option<UiJsFontStyle>,
     /// Horizontal text alignment (`text-left`, `text-center`, `text-right`, `text-justify`).
     pub text_align: Option<UiJsTextAlign>,
 }
@@ -275,6 +287,7 @@ impl UiJsStyle {
             color,
             font_size,
             font_weight,
+            font_style,
             text_align,
         );
         self.inset.merge(&overlay.inset);

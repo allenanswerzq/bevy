@@ -380,6 +380,7 @@
     if (raw.color != null) out.color = normColor(raw.color);
     if (raw.fontSize != null) out.fontSize = Number(raw.fontSize);
     if (raw.fontWeight != null) out.fontWeight = Number(raw.fontWeight);
+    if (raw.fontStyle != null) out.fontStyle = raw.fontStyle;
     if (raw.textAlign != null) out.textAlign = raw.textAlign;
     return out;
   }
@@ -387,14 +388,20 @@
   // --- Node allocation, event table & mounting ---
   let nextNodeId = 1;
   const handlers = new Map();
+  // The nodes of all texts and their parts.
+  const textNodes = new Set();
   // The owner of each mounted view by its entity. `null` stands for the script's own entity.
   const mountOwners = new Map();
 
-  function allocNode(tag) {
+  // Inside a text, everything is a part of it.
+  function allocNode(tag, parentId) {
     const id = nextNodeId++;
-    emitOp(JSON.stringify({ CreateNode: { id, tag } }));
+    const isPart = textNodes.has(parentId);
+    if (isPart || tag === "Text") textNodes.add(id);
+    emitOp(JSON.stringify({ CreateNode: { id, tag: isPart ? "TextSpan" : tag } }));
     onCleanup(() => {
       handlers.delete(id);
+      textNodes.delete(id);
       emitOp(JSON.stringify({ RemoveNode: { id } }));
     });
     return id;
@@ -419,6 +426,11 @@
     if (typeof children === "function") return true;
     if (Array.isArray(children)) return children.some(hasFunctionChild);
     return false;
+  }
+
+  function hasElementChild(children) {
+    if (Array.isArray(children)) return children.some(hasElementChild);
+    return Boolean(children?.__uiElement);
   }
 
   function applyCommonProps(id, props) {
@@ -448,13 +460,13 @@
       return ids;
     }
     if (typeof child === "string" || typeof child === "number") {
-      const id = allocNode("Text");
+      const id = allocNode("Text", parentId);
       emitOp(JSON.stringify({ SetText: { id, text: String(child) } }));
       attach(parentId, id, beforeId);
       return [id];
     }
     if (typeof child === "function") {
-      const slotId = allocNode("Fragment");
+      const slotId = allocNode("Fragment", parentId);
       attach(parentId, slotId, beforeId);
       const slotOwner = currentOwner;
       let subOwner = null;
@@ -469,7 +481,7 @@
           if (subOwner) { disposeOwner(subOwner); subOwner = null; }
           subOwner = createOwner(slotOwner);
           runWithOwner(subOwner, () => {
-            textNodeId = allocNode("Text");
+            textNodeId = allocNode("Text", slotId);
             emitOp(JSON.stringify({ SetText: { id: textNodeId, text: String(val) } }));
             attach(slotId, textNodeId, null);
           });
@@ -503,7 +515,7 @@
       return mountChild(parentId, props.children, beforeId);
     }
     if (type === Show) {
-      const slotId = allocNode("Fragment");
+      const slotId = allocNode("Fragment", parentId);
       attach(parentId, slotId, beforeId);
       const showOwner = currentOwner;
       let subOwner = null;
@@ -527,7 +539,7 @@
       return [slotId];
     }
     if (type === For) {
-      const slotId = allocNode("Fragment");
+      const slotId = allocNode("Fragment", parentId);
       attach(parentId, slotId, beforeId);
       const forOwner = currentOwner;
       let entries = [];
@@ -559,7 +571,7 @@
               const itemOwner = createOwner(forOwner);
               let itemSlotId;
               runWithOwner(itemOwner, () => {
-                itemSlotId = allocNode("Fragment");
+                itemSlotId = allocNode("Fragment", slotId);
                 untrack(() => mountChild(itemSlotId, props.children(item, i), null));
               });
               nextEntries.push({ key, slotId: itemSlotId, owner: itemOwner, mounted: false });
@@ -603,11 +615,13 @@
     }
 
     // Native Bevy tag ("View", "Text", "Button", "Input", "Checkbox", "Slider", "SliderThumb", "Scroll")
-    const id = allocNode(type);
+    const id = allocNode(type, parentId);
     applyCommonProps(id, props);
 
     if (type === "Text") {
-      if (hasFunctionChild(props.children)) {
+      if (hasElementChild(props.children)) {
+        mountChild(id, props.children, null);
+      } else if (hasFunctionChild(props.children)) {
         effect(() => {
           emitOp(JSON.stringify({ SetText: { id, text: flattenText(props.children) } }));
         });

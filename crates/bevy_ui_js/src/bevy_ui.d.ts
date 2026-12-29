@@ -86,6 +86,7 @@ declare module "bevy/ui" {
     color?: string;
     fontSize?: number;
     fontWeight?: number;
+    fontStyle?: "normal" | "italic";
     textAlign?: "left" | "center" | "right" | "justify";
   }
 
@@ -162,6 +163,10 @@ declare module "bevy/ui" {
   }
 
   export function View(props: BaseProps): UiElement;
+  /**
+   * Shows text. A `Text` inside it is a part with a color and a font of its own, such as in
+   * `<Text>Press <Text className="font-bold">enter</Text></Text>`. What it does not set stays the same.
+   */
   export function Text(props: BaseProps): UiElement;
   export function Scroll(props: ScrollProps): UiElement;
   export function Button(props: ButtonProps): UiElement;

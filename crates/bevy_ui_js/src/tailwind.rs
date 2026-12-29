@@ -5,8 +5,8 @@
 //! that developers and LLMs emit in TSX.
 
 use crate::style::{
-    UiJsAlign, UiJsDisplay, UiJsEdges, UiJsFlexDirection, UiJsJustify, UiJsLength, UiJsOverflow,
-    UiJsPosition, UiJsStyle, UiJsTextAlign,
+    UiJsAlign, UiJsDisplay, UiJsEdges, UiJsFlexDirection, UiJsFontStyle, UiJsJustify, UiJsLength,
+    UiJsOverflow, UiJsPosition, UiJsStyle, UiJsTextAlign,
 };
 
 /// Parses whitespace-separated Tailwind utility tokens into a [`UiJsStyle`].
@@ -138,6 +138,8 @@ fn apply_token(style: &mut UiJsStyle, token: &str) {
         "text-center" => style.text_align = Some(UiJsTextAlign::Center),
         "text-right" => style.text_align = Some(UiJsTextAlign::Right),
         "text-justify" => style.text_align = Some(UiJsTextAlign::Justify),
+        "italic" => style.font_style = Some(UiJsFontStyle::Italic),
+        "not-italic" => style.font_style = Some(UiJsFontStyle::Normal),
         "font-thin" => style.font_weight = Some(100),
         "font-extralight" => style.font_weight = Some(200),
         "font-light" => style.font_weight = Some(300),

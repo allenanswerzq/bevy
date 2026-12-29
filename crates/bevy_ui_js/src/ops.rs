@@ -20,8 +20,11 @@ pub enum UiJsTag {
     Fragment,
     /// Flex/grid layout container (`bevy_ui::Node`).
     View,
-    /// Text leaf (`bevy_ui::widget::Text`).
+    /// Text (`bevy_ui::widget::Text`).
     Text,
+    /// Part of a [`UiJsTag::Text`] or of another part (`bevy_text::TextSpan`). It takes over the
+    /// color and the font around it unless it sets its own.
+    TextSpan,
     /// Headless interactive button (`bevy_ui_widgets::Button`).
     Button,
     /// Text field with a single line (`bevy_ui_widgets::TextInput`).
@@ -75,7 +78,7 @@ pub enum UiJsOp {
         /// Existing sibling node ID to insert before.
         before: UiJsNodeId,
     },
-    /// Updates the text content of a `Text` node.
+    /// Updates the text content of a `Text` or `TextSpan` node.
     SetText {
         /// Target node ID.
         id: UiJsNodeId,
