@@ -448,7 +448,7 @@ fn apply_ui_op(
         }
         UiJsOp::ScrollIntoView { id } => {
             if let Some(node) = tree.nodes.get(&id) {
-                commands.entity(node.entity).insert(ScrollsIntoView);
+                commands.entity(node.entity).insert(PendingScrollIntoView);
             }
         }
         UiJsOp::ScrollToEnd { id } => {
@@ -592,14 +592,14 @@ fn spawn_node_entity(
     }
 }
 
-/// Marks a node that a script wants to be seen.
+/// Marks a node that a script wants to be seen, until the next layout.
 #[derive(Component)]
-struct ScrollsIntoView;
+struct PendingScrollIntoView;
 
 /// Runs after the layout, because only that knows where a new node is.
-fn scroll_into_view(nodes: Query<Entity, With<ScrollsIntoView>>, mut commands: Commands) {
+fn scroll_into_view(nodes: Query<Entity, With<PendingScrollIntoView>>, mut commands: Commands) {
     for node in &nodes {
-        commands.entity(node).remove::<ScrollsIntoView>();
+        commands.entity(node).remove::<PendingScrollIntoView>();
         commands.trigger(ScrollIntoView::new(node));
     }
 }
