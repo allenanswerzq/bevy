@@ -88,6 +88,7 @@ declare module "bevy/ui" {
     fontWeight?: number;
     fontStyle?: "normal" | "italic";
     textAlign?: "left" | "center" | "right" | "justify";
+    wordBreak?: "normal" | "break-word" | "break-all";
   }
 
   export type UiChild =

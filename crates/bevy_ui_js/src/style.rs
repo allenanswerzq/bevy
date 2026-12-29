@@ -168,6 +168,18 @@ pub enum UiJsFontStyle {
     Italic,
 }
 
+/// Where a line of text that is too long goes on in the next one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum UiJsWordBreak {
+    /// Only between words. A single word that is too long gets cut off.
+    Normal,
+    /// Between words, or inside a word that does not fit into a line on its own.
+    BreakWord,
+    /// After any character.
+    BreakAll,
+}
+
 /// Declarative style properties produced by Tailwind classes and/or inline `style`.
 ///
 /// Colors are stored as straight sRGB `[r, g, b, a]` floats in `0.0..=1.0`.
@@ -244,6 +256,8 @@ pub struct UiJsStyle {
     pub font_style: Option<UiJsFontStyle>,
     /// Horizontal text alignment (`text-left`, `text-center`, `text-right`, `text-justify`).
     pub text_align: Option<UiJsTextAlign>,
+    /// Where lines break (`break-normal`, `break-words`, `break-all`).
+    pub word_break: Option<UiJsWordBreak>,
 }
 
 impl UiJsStyle {
@@ -289,6 +303,7 @@ impl UiJsStyle {
             font_weight,
             font_style,
             text_align,
+            word_break,
         );
         self.inset.merge(&overlay.inset);
         self.padding.merge(&overlay.padding);

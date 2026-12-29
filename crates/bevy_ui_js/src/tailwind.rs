@@ -6,7 +6,7 @@
 
 use crate::style::{
     UiJsAlign, UiJsDisplay, UiJsEdges, UiJsFlexDirection, UiJsFontStyle, UiJsJustify, UiJsLength,
-    UiJsOverflow, UiJsPosition, UiJsStyle, UiJsTextAlign,
+    UiJsOverflow, UiJsPosition, UiJsStyle, UiJsTextAlign, UiJsWordBreak,
 };
 
 /// Parses whitespace-separated Tailwind utility tokens into a [`UiJsStyle`].
@@ -138,6 +138,9 @@ fn apply_token(style: &mut UiJsStyle, token: &str) {
         "text-center" => style.text_align = Some(UiJsTextAlign::Center),
         "text-right" => style.text_align = Some(UiJsTextAlign::Right),
         "text-justify" => style.text_align = Some(UiJsTextAlign::Justify),
+        "break-normal" => style.word_break = Some(UiJsWordBreak::Normal),
+        "break-words" => style.word_break = Some(UiJsWordBreak::BreakWord),
+        "break-all" => style.word_break = Some(UiJsWordBreak::BreakAll),
         "italic" => style.font_style = Some(UiJsFontStyle::Italic),
         "not-italic" => style.font_style = Some(UiJsFontStyle::Normal),
         "font-thin" => style.font_weight = Some(100),

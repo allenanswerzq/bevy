@@ -382,6 +382,7 @@
     if (raw.fontWeight != null) out.fontWeight = Number(raw.fontWeight);
     if (raw.fontStyle != null) out.fontStyle = raw.fontStyle;
     if (raw.textAlign != null) out.textAlign = raw.textAlign;
+    if (raw.wordBreak != null) out.wordBreak = raw.wordBreak;
     return out;
   }
 
@@ -574,7 +575,7 @@
                 itemSlotId = allocNode("Fragment", slotId);
                 untrack(() => mountChild(itemSlotId, props.children(item, i), null));
               });
-              nextEntries.push({ key, slotId: itemSlotId, owner: itemOwner, mounted: false });
+              nextEntries.push({ key, slotId: itemSlotId, owner: itemOwner });
             }
           }
         }
@@ -582,26 +583,19 @@
         for (const q of oldQueues.values()) {
           for (const entry of q) disposeOwner(entry.owner);
         }
-        const currentOrder = [];
-        for (const entry of entries) {
-          if (reused.has(entry.slotId)) currentOrder.push(entry.slotId);
-        }
-        // Reconcile sibling order back-to-front using minimal InsertBefore / AppendChild ops.
+        // Go from the last item to the first, and attach those that are not in front of the one
+        // after them yet. `unplaced` ends with the last item that is still where it was before.
+        const unplaced = entries.filter((entry) => reused.has(entry.slotId));
+        const moved = new Set();
         let anchor = null;
         for (let i = nextEntries.length - 1; i >= 0; i--) {
           const entry = nextEntries[i];
-          const curIdx = currentOrder.indexOf(entry.slotId);
-          const targetIdx = anchor == null ? currentOrder.length : currentOrder.indexOf(anchor);
-          const alreadyInPlace =
-            entry.mounted &&
-            curIdx !== -1 &&
-            (anchor == null ? curIdx === currentOrder.length - 1 : curIdx + 1 === targetIdx);
-          if (!alreadyInPlace) {
-            if (curIdx !== -1) currentOrder.splice(curIdx, 1);
-            const insIdx = anchor == null ? currentOrder.length : currentOrder.indexOf(anchor);
-            currentOrder.splice(insIdx, 0, entry.slotId);
+          while (moved.has(unplaced.at(-1))) unplaced.pop();
+          if (unplaced.at(-1) === entry) {
+            unplaced.pop();
+          } else {
             attach(slotId, entry.slotId, anchor);
-            entry.mounted = true;
+            moved.add(entry);
           }
           anchor = entry.slotId;
         }

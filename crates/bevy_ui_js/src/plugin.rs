@@ -24,8 +24,8 @@ use bevy_input_focus::{AutoFocus, FocusedInput};
 use bevy_js::{JsAppExt, JsImportMap, JsModule, JsRuntimes, JsSystems};
 use bevy_platform::{collections::HashMap, sync::Mutex};
 use bevy_text::{
-    EditableText, FontCx, FontSize, FontStyle, FontWeight, Justify, LayoutCx, Placeholder,
-    TextColor, TextEdit, TextEditChange, TextFont, TextLayout, TextSpan,
+    EditableText, FontCx, FontSize, FontStyle, FontWeight, Justify, LayoutCx, LineBreak,
+    Placeholder, TextColor, TextEdit, TextEditChange, TextFont, TextLayout, TextSpan,
 };
 use bevy_ui::{
     widget::Text, AlignItems, AlignSelf, BackgroundColor, BorderColor, BorderRadius, Checked,
@@ -44,7 +44,7 @@ use crate::{
     ops::{UiJsEvent, UiJsNodeId, UiJsOp, UiJsTag},
     style::{
         UiJsAlign, UiJsDisplay, UiJsEdges, UiJsFlexDirection, UiJsFontStyle, UiJsJustify,
-        UiJsLength, UiJsOverflow, UiJsPosition, UiJsStyle, UiJsTextAlign,
+        UiJsLength, UiJsOverflow, UiJsPosition, UiJsStyle, UiJsTextAlign, UiJsWordBreak,
     },
     tailwind::parse_tailwind_classes,
 };
@@ -553,7 +553,7 @@ fn spawn_node_entity(
             .spawn((
                 Node::default(),
                 TextInput,
-                TextLayout::no_wrap(),
+                TextLayout::linebreak(default_line_break(tag)),
                 ScriptInput {
                     root_entity,
                     id,
@@ -867,7 +867,8 @@ fn apply_box_style(commands: &mut Commands, node: &mut MountedNode) {
         node.applied.border_color = false;
     }
 
-    if style.text_align.is_some() || node.applied.text_layout {
+    let is_text_layout_set = style.text_align.is_some() || style.word_break.is_some();
+    if is_text_layout_set || node.applied.text_layout {
         let justify = match style.text_align {
             Some(UiJsTextAlign::Left) => Justify::Left,
             Some(UiJsTextAlign::Center) => Justify::Center,
@@ -875,11 +876,22 @@ fn apply_box_style(commands: &mut Commands, node: &mut MountedNode) {
             Some(UiJsTextAlign::Justify) => Justify::Justified,
             None => Justify::default(),
         };
-        // Whether the text wraps depends on the tag, so that stays.
-        ec.entry::<TextLayout>()
-            .and_modify(move |mut layout| layout.justify = justify)
-            .or_insert(TextLayout::justify(justify));
-        node.applied.text_layout = style.text_align.is_some();
+        let linebreak = match style.word_break {
+            Some(UiJsWordBreak::Normal) => LineBreak::WordBoundary,
+            Some(UiJsWordBreak::BreakWord) => LineBreak::WordOrCharacter,
+            Some(UiJsWordBreak::BreakAll) => LineBreak::AnyCharacter,
+            None => default_line_break(node.tag),
+        };
+        ec.insert(TextLayout { justify, linebreak });
+        node.applied.text_layout = is_text_layout_set;
+    }
+}
+
+/// Returns how the text of a node wraps if its style does not say it.
+fn default_line_break(tag: UiJsTag) -> LineBreak {
+    match tag {
+        UiJsTag::Input => LineBreak::NoWrap,
+        _ => LineBreak::default(),
     }
 }
 
