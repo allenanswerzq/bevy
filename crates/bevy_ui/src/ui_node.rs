@@ -87,6 +87,15 @@ impl ComputedNode {
         self.content_size
     }
 
+    /// The largest value that [`scroll_position`](Self::scroll_position) can have, which shows the
+    /// end of the node's content. It is zero along an axis where all of the content fits.
+    pub fn max_scroll_position(&self) -> Vec2 {
+        (self.content_size + self.scrollbar_size.min(self.size) - self.size
+            + self.border.min_inset
+            + self.border.max_inset)
+            .max(Vec2::ZERO)
+    }
+
     /// Check if the node is empty.
     /// A node is considered empty if it has a zero or negative extent along either of its axes.
     #[inline]
@@ -432,6 +441,27 @@ pub struct IgnoreScroll(pub BVec2);
 impl From<BVec2> for IgnoreScroll {
     fn from(value: BVec2) -> Self {
         Self(value)
+    }
+}
+
+/// Keeps the bottom of a UI element's content in view while the content grows, such as in a chat
+/// or a log.
+///
+/// The element starts at the bottom. It no longer follows its content once its [`ScrollPosition`]
+/// is moved up, and follows it again once the bottom is back in view.
+///
+/// Does nothing on a [`Node`] without [`OverflowAxis::Scroll`] on its y-axis.
+#[derive(Component, Debug, Clone, PartialEq, Reflect)]
+#[reflect(Component, Default, Debug, PartialEq, Clone)]
+pub struct StickToEnd {
+    /// Whether the element follows its content. The layout updates this, and has to remember it
+    /// because an element has no size while it is hidden.
+    pub(crate) is_at_end: bool,
+}
+
+impl Default for StickToEnd {
+    fn default() -> Self {
+        Self { is_at_end: true }
     }
 }
 

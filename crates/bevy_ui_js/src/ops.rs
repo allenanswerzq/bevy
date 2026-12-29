@@ -122,6 +122,11 @@ pub enum UiJsOp {
         /// Target node ID.
         id: UiJsNodeId,
     },
+    /// Keeps a new `Scroll` node at the end of its content until the user scrolls up.
+    StickToEnd {
+        /// Target node ID.
+        id: UiJsNodeId,
+    },
     /// Sets the checked state of a `Checkbox` node.
     SetChecked {
         /// Target node ID.

@@ -111,12 +111,7 @@ pub(crate) fn on_scroll_into_view(
             min: port.min + view_transform.translation,
             max: port.max + view_transform.translation,
         };
-        // The same range layout clamps `ScrollPosition` to (taffy's `scroll_width` and
-        // `scroll_height`).
-        let max = (view.content_size + view.scrollbar_size.min(view.size) - view.size
-            + view.border.min_inset
-            + view.border.max_inset)
-            .max(Vec2::ZERO);
+        let max = view.max_scroll_position();
 
         let current = view.scroll_position;
         let mut moved = Vec2::ZERO;

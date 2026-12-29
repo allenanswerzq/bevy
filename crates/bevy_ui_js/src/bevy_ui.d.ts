@@ -133,6 +133,11 @@ declare module "bevy/ui" {
     onSubmit?: (value: string) => void;
   }
 
+  export interface ScrollProps extends BaseProps {
+    /** Starts at the end, and follows it as the content grows until the user scrolls up. */
+    stickToEnd?: boolean;
+  }
+
   export interface CheckboxProps extends BaseProps {
     checked?: MaybeReactive<boolean>;
     disabled?: MaybeReactive<boolean>;
@@ -150,7 +155,7 @@ declare module "bevy/ui" {
 
   export function View(props: BaseProps): UiElement;
   export function Text(props: BaseProps): UiElement;
-  export function Scroll(props: BaseProps): UiElement;
+  export function Scroll(props: ScrollProps): UiElement;
   export function Button(props: ButtonProps): UiElement;
   /** A text field with a single line. */
   export function Input(props: InputProps): UiElement;

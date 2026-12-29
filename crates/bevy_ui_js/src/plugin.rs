@@ -30,7 +30,8 @@ use bevy_text::{
 use bevy_ui::{
     widget::Text, AlignItems, AlignSelf, BackgroundColor, BorderColor, BorderRadius, Checked,
     Display, FlexDirection, FlexWrap, GhostNode, InteractionDisabled, JustifyContent, Node,
-    Overflow, OverflowAxis, PositionType, RepeatedGridTrack, UiRect, UiSystems, Val, ZIndex,
+    Overflow, OverflowAxis, PositionType, RepeatedGridTrack, StickToEnd, UiRect, UiSystems, Val,
+    ZIndex,
 };
 use bevy_ui_widgets::{
     observe, Activate, Button, ButtonPlugin, Checkbox, CheckboxPlugin, Slider, SliderPlugin,
@@ -415,6 +416,11 @@ fn apply_ui_op(
         UiJsOp::AutoFocus { id } => {
             if let Some(node) = tree.nodes.get(&id) {
                 commands.entity(node.entity).insert(AutoFocus);
+            }
+        }
+        UiJsOp::StickToEnd { id } => {
+            if let Some(node) = tree.nodes.get(&id) {
+                commands.entity(node.entity).insert(StickToEnd::default());
             }
         }
         UiJsOp::SetChecked { id, checked } => {

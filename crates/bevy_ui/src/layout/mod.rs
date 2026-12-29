@@ -3,7 +3,7 @@ use crate::{
     ui_transform::{UiGlobalTransform, UiTransform},
     ComputedNode, ComputedUiRenderTargetInfo, ContentSize, Display, FixedNode, GhostNode,
     IgnoreScroll, LayoutConfig, Node, Outline, OverflowAxis, OverrideClip, ScrollPosition,
-    ValContext,
+    StickToEnd, ValContext,
 };
 use bevy_ecs::{
     change_detection::{DetectChanges, DetectChangesMut},
@@ -465,8 +465,9 @@ pub fn update_computed_nodes(
         &EmSize,
         Option<&LayoutConfig>,
         Option<&Outline>,
-        Option<&ScrollPosition>,
+        Option<&mut ScrollPosition>,
         Option<&IgnoreScroll>,
+        Option<&mut StickToEnd>,
         Has<FixedNode>,
         Has<GhostNode>,
         Ref<UiTreeDirty>,
@@ -512,8 +513,9 @@ fn update_uinode_geometry_recursive(
         &EmSize,
         Option<&LayoutConfig>,
         Option<&Outline>,
-        Option<&ScrollPosition>,
+        Option<&mut ScrollPosition>,
         Option<&IgnoreScroll>,
+        Option<&mut StickToEnd>,
         Has<FixedNode>,
         Has<GhostNode>,
         Ref<UiTreeDirty>,
@@ -537,6 +539,7 @@ fn update_uinode_geometry_recursive(
         maybe_outline,
         maybe_scroll_position,
         maybe_scroll_sticky,
+        maybe_stick_to_end,
         is_fixed_node,
         is_ghost_node,
         tree_changed,
@@ -624,6 +627,8 @@ fn update_uinode_geometry_recursive(
             return;
         };
 
+        let previous_scroll_end =
+            computed_node.max_scroll_position().y * computed_node.inverse_scale_factor;
         let layout_size = Vec2::new(layout.size.width, layout.size.height);
 
         // Taffy layout position of the top-left corner of the node, relative to its parent.
@@ -724,7 +729,8 @@ fn update_uinode_geometry_recursive(
             computed_node.scrollbar_size = new_scrollbar_size;
         }
 
-        let scroll_position: Vec2 = maybe_scroll_position
+        let mut scroll_position: Vec2 = maybe_scroll_position
+            .as_ref()
             .map(|scroll_pos| {
                 Vec2::new(
                     if style.overflow.x == OverflowAxis::Scroll {
@@ -743,11 +749,30 @@ fn update_uinode_geometry_recursive(
 
         // We don't support reverse scrolling yet. If the direction is reversed, clamp the offset to zero.
         let reversed = layout.scrollable_overflow_rect.is_reversed();
-        let clamped_scroll_position = scroll_position.clamp(
-            Vec2::ZERO,
-            Vec2::new(layout.scroll_width(), layout.scroll_height())
-                * Vec2::from(!BVec2::new(reversed.x, reversed.y)),
-        );
+        let max_scroll_position = Vec2::new(layout.scroll_width(), layout.scroll_height())
+            * Vec2::from(!BVec2::new(reversed.x, reversed.y));
+
+        if style.overflow.y == OverflowAxis::Scroll
+            && let Some(mut stick_to_end) = maybe_stick_to_end
+            && let Some(mut logical_scroll_position) = maybe_scroll_position
+        {
+            let scroll_end = max_scroll_position.y * inverse_target_scale_factor;
+            if logical_scroll_position.is_changed() {
+                // Whoever moved it only knew the previous end.
+                stick_to_end.is_at_end = logical_scroll_position.y >= previous_scroll_end;
+            } else if logical_scroll_position.y >= scroll_end && !computed_node.is_empty() {
+                // The end came into view because the node grew or its content shrank.
+                stick_to_end.is_at_end = true;
+            }
+            if stick_to_end.is_at_end {
+                scroll_position.y = max_scroll_position.y;
+                if logical_scroll_position.y != scroll_end {
+                    logical_scroll_position.y = scroll_end;
+                }
+            }
+        }
+
+        let clamped_scroll_position = scroll_position.clamp(Vec2::ZERO, max_scroll_position);
 
         let physical_scroll_position = clamped_scroll_position.floor();
 
