@@ -5,21 +5,28 @@
 use alloc::{string::String, sync::Arc, vec::Vec};
 
 use bevy_app::{App, Plugin, PostUpdate, Update};
+use bevy_clipboard::Clipboard;
 use bevy_color::Color;
 use bevy_ecs::{
     component::Component,
     entity::Entity,
+    event::EntityEvent,
     lifecycle::RemovedComponents,
     observer::On,
-    query::{Changed, With},
+    query::{Changed, With, Without},
     resource::Resource,
     schedule::{IntoScheduleConfigs, SystemSet},
-    system::{Commands, NonSendMut, Query, Res},
+    system::{Commands, NonSendMut, Query, Res, ResMut},
     world::World,
 };
+use bevy_input::keyboard::{Key, KeyboardInput};
+use bevy_input_focus::{AutoFocus, FocusedInput};
 use bevy_js::{JsAppExt, JsImportMap, JsModule, JsRuntimes, JsSystems};
 use bevy_platform::{collections::HashMap, sync::Mutex};
-use bevy_text::{FontSize, FontWeight, Justify, TextColor, TextFont, TextLayout};
+use bevy_text::{
+    EditableText, FontCx, FontSize, FontWeight, Justify, LayoutCx, Placeholder, TextColor,
+    TextEdit, TextEditChange, TextFont, TextLayout,
+};
 use bevy_ui::{
     widget::Text, AlignItems, AlignSelf, BackgroundColor, BorderColor, BorderRadius, Checked,
     Display, FlexDirection, FlexWrap, GhostNode, InteractionDisabled, JustifyContent, Node,
@@ -27,7 +34,7 @@ use bevy_ui::{
 };
 use bevy_ui_widgets::{
     observe, Activate, Button, ButtonPlugin, Checkbox, CheckboxPlugin, Slider, SliderPlugin,
-    SliderRange, SliderStep, SliderThumb, SliderValue, ValueChange,
+    SliderRange, SliderStep, SliderThumb, SliderValue, TextInput, ValueChange,
 };
 use tracing::error;
 
@@ -64,6 +71,32 @@ impl UiJsEventInbox {
         if let Ok(mut events) = self.0.lock() {
             events.push((root_entity, event));
         }
+    }
+}
+
+/// Connects the text field of an [`UiJsTag::Input`] to its script.
+#[derive(Component)]
+struct ScriptInput {
+    root_entity: Entity,
+    id: UiJsNodeId,
+    /// The text that the script got last. Bevy also reports a change when only the cursor moved,
+    /// and the script must not get the same text twice.
+    sent_text: String,
+}
+
+impl ScriptInput {
+    /// Tells the script about the text in `field` unless it knows it.
+    fn send_text(&mut self, field: &EditableText, inbox: &UiJsEventInbox) {
+        let text = field.value();
+        if self.sent_text == text {
+            return;
+        }
+        self.sent_text = text.into_owned();
+        let event = UiJsEvent::ChangeText {
+            id: self.id,
+            value: self.sent_text.clone(),
+        };
+        inbox.push(self.root_entity, event);
     }
 }
 
@@ -152,6 +185,9 @@ struct UiJsTrees {
 
 /// Bevy plugin mounting TSX [`JsModule`]s attached to [`UiJsRoot`] entities
 /// directly onto `bevy_ui` and `bevy_ui_widgets` ECS entities.
+///
+/// An `<Input>` only works with `TextInputPlugin` of `bevy_ui_widgets`, which `DefaultPlugins`
+/// include. This plugin does not add it, because it does not run without `UiPlugin`.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct JsUiPlugin;
 
@@ -357,6 +393,30 @@ fn apply_ui_op(
                 }
             }
         }
+        UiJsOp::SetValue { id, value } => {
+            if let Some(node) = tree.nodes.get(&id) {
+                commands
+                    .entity(node.entity)
+                    .entry::<EditableText>()
+                    .and_modify(move |mut field| {
+                        field.editor.set_text(&value);
+                        // Keys that were pressed in the meantime come after the new text.
+                        field.pending_edits.insert(0, TextEdit::TextEnd(false));
+                    });
+            }
+        }
+        UiJsOp::SetPlaceholder { id, placeholder } => {
+            if let Some(node) = tree.nodes.get(&id) {
+                commands
+                    .entity(node.entity)
+                    .insert(Placeholder::new(placeholder));
+            }
+        }
+        UiJsOp::AutoFocus { id } => {
+            if let Some(node) = tree.nodes.get(&id) {
+                commands.entity(node.entity).insert(AutoFocus);
+            }
+        }
         UiJsOp::SetChecked { id, checked } => {
             if let Some(node) = tree.nodes.get(&id) {
                 let mut ec = commands.entity(node.entity);
@@ -444,6 +504,20 @@ fn spawn_node_entity(
                 ))
                 .id()
         }
+        UiJsTag::Input => commands
+            .spawn((
+                Node::default(),
+                TextInput,
+                TextLayout::no_wrap(),
+                ScriptInput {
+                    root_entity,
+                    id,
+                    sent_text: String::new(),
+                },
+                observe(send_changed_text),
+                observe(submit_on_enter),
+            ))
+            .id(),
         UiJsTag::Checkbox => {
             let inbox = inbox.clone();
             commands
@@ -473,6 +547,42 @@ fn spawn_node_entity(
                 .id()
         }
     }
+}
+
+fn send_changed_text(
+    change: On<TextEditChange>,
+    mut fields: Query<(&EditableText, &mut ScriptInput)>,
+    inbox: Res<UiJsEventInbox>,
+) {
+    if let Ok((field, mut input)) = fields.get_mut(change.event_target()) {
+        input.send_text(field, &inbox);
+    }
+}
+
+fn submit_on_enter(
+    mut press: On<FocusedInput<KeyboardInput>>,
+    mut fields: Query<(&mut EditableText, &mut ScriptInput), Without<InteractionDisabled>>,
+    inbox: Res<UiJsEventInbox>,
+    mut font_cx: ResMut<FontCx>,
+    mut layout_cx: ResMut<LayoutCx>,
+    mut clipboard: ResMut<Clipboard>,
+) {
+    let key = &press.input;
+    if key.logical_key != Key::Enter || !key.state.is_pressed() || key.repeat {
+        return;
+    }
+    let Ok((mut field, mut input)) = fields.get_mut(press.focused_entity) else {
+        return;
+    };
+    // An input method uses enter to finish a word.
+    if field.is_composing() {
+        return;
+    }
+    // Text that was typed just before enter belongs to it.
+    field.apply_pending_edits(&mut font_cx, &mut layout_cx, &mut clipboard, |_| true);
+    input.send_text(&field, &inbox);
+    inbox.push(input.root_entity, UiJsEvent::Submit { id: input.id });
+    press.propagate(false);
 }
 
 fn apply_merged_style(commands: &mut Commands, node: &mut MountedNode) {
@@ -660,18 +770,19 @@ fn apply_merged_style(commands: &mut Commands, node: &mut MountedNode) {
         node.applied.text_font = false;
     }
 
-    if let Some(align) = style.text_align {
-        let justify = match align {
-            UiJsTextAlign::Left => Justify::Left,
-            UiJsTextAlign::Center => Justify::Center,
-            UiJsTextAlign::Right => Justify::Right,
-            UiJsTextAlign::Justify => Justify::Justified,
+    if style.text_align.is_some() || node.applied.text_layout {
+        let justify = match style.text_align {
+            Some(UiJsTextAlign::Left) => Justify::Left,
+            Some(UiJsTextAlign::Center) => Justify::Center,
+            Some(UiJsTextAlign::Right) => Justify::Right,
+            Some(UiJsTextAlign::Justify) => Justify::Justified,
+            None => Justify::default(),
         };
-        ec.insert(TextLayout::justify(justify));
-        node.applied.text_layout = true;
-    } else if node.applied.text_layout {
-        ec.insert(TextLayout::default());
-        node.applied.text_layout = false;
+        // Whether the text wraps depends on the tag, so that stays.
+        ec.entry::<TextLayout>()
+            .and_modify(move |mut layout| layout.justify = justify)
+            .or_insert(TextLayout::justify(justify));
+        node.applied.text_layout = style.text_align.is_some();
     }
 }
 

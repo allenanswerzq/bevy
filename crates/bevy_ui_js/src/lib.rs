@@ -8,11 +8,12 @@
 //! directly over Bevy's native `bevy_ui` and `bevy_ui_widgets`.
 //!
 //! Designed for clarity and LLM code-generation ergonomics: standard `.tsx`
-//! components (`<View>`, `<Text>`, `<Scroll>`, `<Button>`, `<Checkbox>`,
-//! `<Slider>`, `<SliderThumb>`, `<Show>`, `<For>`) emit compact [`UiJsOp`]
-//! batches instead of diffing a Virtual DOM, [`parse_tailwind_classes`]
-//! compiles Tailwind utilities into [`UiJsStyle`], and [`JsUiPlugin`]
-//! reconciles those ops onto real Bevy UI entities under a [`UiJsRoot`].
+//! components (`<View>`, `<Text>`, `<Scroll>`, `<Button>`, `<Input>`,
+//! `<Checkbox>`, `<Slider>`, `<SliderThumb>`, `<Show>`, `<For>`) emit compact
+//! [`UiJsOp`] batches instead of diffing a Virtual DOM,
+//! [`parse_tailwind_classes`] compiles Tailwind utilities into [`UiJsStyle`],
+//! and [`JsUiPlugin`] reconciles those ops onto real Bevy UI entities under a
+//! [`UiJsRoot`].
 //!
 //! # Quick Start
 //!

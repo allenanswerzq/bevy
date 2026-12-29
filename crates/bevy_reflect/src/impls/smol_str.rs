@@ -1,7 +1,10 @@
+use crate::impls::macros::annotated;
 use crate::{std_traits::ReflectDefault, ReflectDeserialize, ReflectSerialize};
+#[cfg(feature = "annotations")]
+use bevy_annotations::SerializedAs;
 use bevy_reflect_derive::impl_reflect_opaque;
 
-impl_reflect_opaque!(::smol_str::SmolStr(
+annotated!(@SerializedAs::STRING; impl_reflect_opaque!(::smol_str::SmolStr(
     Clone,
     Debug,
     Hash,
@@ -10,7 +13,7 @@ impl_reflect_opaque!(::smol_str::SmolStr(
     Default,
     Serialize,
     Deserialize,
-));
+)));
 
 #[cfg(test)]
 mod tests {

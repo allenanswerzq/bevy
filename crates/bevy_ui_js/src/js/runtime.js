@@ -602,7 +602,7 @@
       return mountChild(parentId, rendered, beforeId);
     }
 
-    // Native Bevy tag ("View", "Text", "Button", "Checkbox", "Slider", "SliderThumb", "Scroll")
+    // Native Bevy tag ("View", "Text", "Button", "Input", "Checkbox", "Slider", "SliderThumb", "Scroll")
     const id = allocNode(type);
     applyCommonProps(id, props);
 
@@ -617,6 +617,27 @@
     } else {
       if (type === "Button" && typeof props.onPress === "function") {
         handlers.set(id, { onPress: props.onPress });
+      } else if (type === "Input") {
+        // The text in the field, as far as this script knows.
+        let text = "";
+        handlers.set(id, {
+          onChange(value) {
+            if (value === text) return;
+            text = value;
+            props.onChange?.(text);
+          },
+          onSubmit: () => props.onSubmit?.(text),
+        });
+        bindValue(props.value, (v) => {
+          const value = String(v ?? "");
+          if (value === text) return;
+          text = value;
+          emitOp(JSON.stringify({ SetValue: { id, value } }));
+        });
+        bindValue(props.placeholder, (v) => {
+          emitOp(JSON.stringify({ SetPlaceholder: { id, placeholder: String(v ?? "") } }));
+        });
+        if (props.autoFocus) emitOp(JSON.stringify({ AutoFocus: { id } }));
       } else if (type === "Checkbox") {
         if (typeof props.onChange === "function") handlers.set(id, { onChange: props.onChange });
         if (props.checked !== undefined) {
@@ -665,6 +686,7 @@
   function Text(props) { return jsx("Text", props); }
   function Scroll(props) { return jsx("Scroll", props); }
   function Button(props) { return jsx("Button", props); }
+  function Input(props) { return jsx("Input", props); }
   function Checkbox(props) { return jsx("Checkbox", props); }
   function Slider(props) { return jsx("Slider", props); }
   function SliderThumb(props) { return jsx("SliderThumb", props); }
@@ -700,12 +722,13 @@
     if (!entry) return;
     if (kind === "press" && typeof entry.onPress === "function") entry.onPress();
     else if (kind === "change" && typeof entry.onChange === "function") entry.onChange(value);
+    else if (kind === "submit" && typeof entry.onSubmit === "function") entry.onSubmit();
   }
 
   const api = {
     signal, memo, effect, batch, untrack, onCleanup, mount,
     jsx, jsxs: jsx, Fragment,
-    View, Text, Scroll, Button, Checkbox, Slider, SliderThumb, Show, For,
+    View, Text, Scroll, Button, Input, Checkbox, Slider, SliderThumb, Show, For,
   };
   return { api, dispatchEvent };
 })

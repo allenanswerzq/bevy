@@ -24,6 +24,8 @@ pub enum UiJsTag {
     Text,
     /// Headless interactive button (`bevy_ui_widgets::Button`).
     Button,
+    /// Text field with a single line (`bevy_ui_widgets::TextInput`).
+    Input,
     /// Headless toggle checkbox (`bevy_ui_widgets::Checkbox`).
     Checkbox,
     /// Headless numeric range slider (`bevy_ui_widgets::Slider`).
@@ -101,6 +103,25 @@ pub enum UiJsOp {
         /// `true` inserts `InteractionDisabled`.
         disabled: bool,
     },
+    /// Replaces the text of an `Input` node and moves the cursor to its end.
+    SetValue {
+        /// Target node ID.
+        id: UiJsNodeId,
+        /// New text.
+        value: String,
+    },
+    /// Sets the hint that an `Input` node shows while it is empty.
+    SetPlaceholder {
+        /// Target node ID.
+        id: UiJsNodeId,
+        /// New hint.
+        placeholder: String,
+    },
+    /// Gives a new node the focus, so that it gets all keys.
+    AutoFocus {
+        /// Target node ID.
+        id: UiJsNodeId,
+    },
     /// Sets the checked state of a `Checkbox` node.
     SetChecked {
         /// Target node ID.
@@ -149,5 +170,17 @@ pub enum UiJsEvent {
         id: UiJsNodeId,
         /// Proposed new numeric value.
         value: f32,
+    },
+    /// The text of an `Input` changed.
+    ChangeText {
+        /// Target node ID.
+        id: UiJsNodeId,
+        /// The whole new text.
+        value: String,
+    },
+    /// Enter was pressed in an `Input`. A [`UiJsEvent::ChangeText`] with its text comes first.
+    Submit {
+        /// Target node ID.
+        id: UiJsNodeId,
     },
 }

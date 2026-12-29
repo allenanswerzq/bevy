@@ -114,6 +114,25 @@ declare module "bevy/ui" {
     onPress?: () => void;
   }
 
+  export interface InputProps {
+    className?: MaybeReactive<string>;
+    style?: MaybeReactive<UiStyle>;
+    /**
+     * Replaces the text of the field whenever it changes. Keep it up to date with `onChange`, such
+     * as with `value={text} onChange={text.set}`.
+     */
+    value?: MaybeReactive<string>;
+    /** Shown while the field is empty. */
+    placeholder?: MaybeReactive<string>;
+    /** Sends all keys to the field from the start. */
+    autoFocus?: boolean;
+    disabled?: MaybeReactive<boolean>;
+    /** Runs when the user changes the text. */
+    onChange?: (value: string) => void;
+    /** Runs when the user presses enter. */
+    onSubmit?: (value: string) => void;
+  }
+
   export interface CheckboxProps extends BaseProps {
     checked?: MaybeReactive<boolean>;
     disabled?: MaybeReactive<boolean>;
@@ -133,6 +152,8 @@ declare module "bevy/ui" {
   export function Text(props: BaseProps): UiElement;
   export function Scroll(props: BaseProps): UiElement;
   export function Button(props: ButtonProps): UiElement;
+  /** A text field with a single line. */
+  export function Input(props: InputProps): UiElement;
   export function Checkbox(props: CheckboxProps): UiElement;
   export function Slider(props: SliderProps): UiElement;
   export function SliderThumb(props: BaseProps): UiElement;
