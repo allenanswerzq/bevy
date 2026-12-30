@@ -59,6 +59,7 @@ mod extension;
 mod input;
 mod ops;
 mod plugin;
+mod scroll_snap;
 mod style;
 mod tailwind;
 

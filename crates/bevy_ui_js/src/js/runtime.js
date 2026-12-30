@@ -467,6 +467,8 @@
     };
     if (type === "Scroll") {
       handle.scrollToEnd = () => emitOp(JSON.stringify({ ScrollToEnd: { id } }));
+      handle.scrollToPrevious = () => emitOp(JSON.stringify({ ScrollToSnap: { id, is_next: false } }));
+      handle.scrollToNext = () => emitOp(JSON.stringify({ ScrollToSnap: { id, is_next: true } }));
     }
     return handle;
   }

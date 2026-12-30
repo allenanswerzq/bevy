@@ -166,6 +166,13 @@ declare module "bevy/ui" {
   export interface ScrollHandle extends ViewHandle {
     /** Shows the end of the content. With `stickToEnd`, the view follows it again. */
     scrollToEnd(): void;
+    /**
+     * Puts the view with the class `snap-start` that comes before the visible content at the top.
+     * Without one, this shows the start.
+     */
+    scrollToPrevious(): void;
+    /** The same for the view that comes after the one at the top. Without one, this shows the end. */
+    scrollToNext(): void;
   }
 
   export interface CheckboxProps extends BaseProps {

@@ -167,6 +167,14 @@ pub enum UiJsOp {
         /// Target node ID.
         id: UiJsNodeId,
     },
+    /// Scrolls a `Scroll` node to the view with the class `snap-start` before or after the top of
+    /// what is visible.
+    ScrollToSnap {
+        /// Target node ID.
+        id: UiJsNodeId,
+        /// Whether to go to the one after it.
+        is_next: bool,
+    },
     /// Sets the checked state of a `Checkbox` node.
     SetChecked {
         /// Target node ID.

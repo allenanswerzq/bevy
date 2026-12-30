@@ -43,6 +43,7 @@ use crate::{
     extension::UiJsExtension,
     input::{fit_text_areas, script_input, ScriptTextArea},
     ops::{UiJsEvent, UiJsNodeId, UiJsOp, UiJsTag},
+    scroll_snap::{scroll_to_snap, SnapStart},
     style::{
         ColorScheme, UiJsAlign, UiJsDisplay, UiJsEdges, UiJsFlexDirection, UiJsFontStyle,
         UiJsJustify, UiJsLength, UiJsOverflow, UiJsPosition, UiJsStyle, UiJsTextAlign,
@@ -156,6 +157,7 @@ struct AppliedStyleComponents {
     text_font: bool,
     text_layout: bool,
     z_index: bool,
+    snap_start: bool,
 }
 
 struct MountedNode {
@@ -507,6 +509,11 @@ fn apply_ui_op(
         UiJsOp::ScrollToEnd { id } => {
             if let Some(node) = tree.nodes.get(&id) {
                 commands.entity(node.entity).queue(scroll_to_end);
+            }
+        }
+        UiJsOp::ScrollToSnap { id, is_next } => {
+            if let Some(node) = tree.nodes.get(&id) {
+                commands.run_system_cached_with(scroll_to_snap, (node.entity, is_next));
             }
         }
         UiJsOp::SetChecked { id, checked } => {
@@ -884,6 +891,14 @@ fn apply_box_style(commands: &mut Commands, node: &mut MountedNode, color_scheme
     } else if node.applied.z_index {
         ec.remove::<ZIndex>();
         node.applied.z_index = false;
+    }
+
+    if style.snap_start == Some(true) {
+        ec.insert(SnapStart);
+        node.applied.snap_start = true;
+    } else if node.applied.snap_start {
+        ec.remove::<SnapStart>();
+        node.applied.snap_start = false;
     }
 
     if let Some(bg) = style.background_color {
