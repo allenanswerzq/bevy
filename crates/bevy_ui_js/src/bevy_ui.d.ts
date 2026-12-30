@@ -108,6 +108,10 @@ declare module "bevy/ui" {
   }
 
   export interface BaseProps<Handle = ViewHandle> {
+    /**
+     * Tailwind classes. Those that start with `dark:` only count on a dark screen, such as in
+     * `"text-zinc-900 dark:text-zinc-100"`.
+     */
     className?: MaybeReactive<string>;
     style?: MaybeReactive<UiStyle>;
     children?: UiChild;

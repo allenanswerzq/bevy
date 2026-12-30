@@ -41,6 +41,16 @@ pub enum UiJsTag {
     Scroll,
 }
 
+impl UiJsTag {
+    /// Returns whether the node itself shows text. The text in a button is a node of its own.
+    pub(crate) const fn has_text(self) -> bool {
+        matches!(
+            self,
+            Self::Text | Self::TextSpan | Self::Input | Self::TextArea
+        )
+    }
+}
+
 /// One UI tree mutation queued by JS and applied to Bevy ECS entities.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum UiJsOp {

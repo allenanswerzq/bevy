@@ -12,11 +12,27 @@ use crate::style::{
 /// Parses whitespace-separated Tailwind utility tokens into a [`UiJsStyle`].
 ///
 /// Unknown tokens are silently skipped so benign Tailwind utilities never crash
-/// a UI tree.
+/// a UI tree. That includes those for a dark screen, which
+/// [`parse_dark_tailwind_classes`] parses.
 #[must_use]
 pub fn parse_tailwind_classes(classes: &str) -> UiJsStyle {
+    parse_tokens(classes.split_whitespace())
+}
+
+/// Parses only the tokens for a dark screen, such as `dark:text-white`. As in Tailwind,
+/// they go on top of all others, wherever they are in `classes`.
+#[must_use]
+pub fn parse_dark_tailwind_classes(classes: &str) -> UiJsStyle {
+    parse_tokens(
+        classes
+            .split_whitespace()
+            .filter_map(|token| token.strip_prefix("dark:")),
+    )
+}
+
+fn parse_tokens<'a>(tokens: impl Iterator<Item = &'a str>) -> UiJsStyle {
     let mut style = UiJsStyle::default();
-    for token in classes.split_whitespace() {
+    for token in tokens {
         apply_token(&mut style, token);
     }
     style
