@@ -167,11 +167,11 @@ declare module "bevy/ui" {
     /** Shows the end of the content. With `stickToEnd`, the view follows it again. */
     scrollToEnd(): void;
     /**
-     * Puts the view with the class `snap-start` that comes before the visible content at the top.
+     * Puts the item with `isStop` of a `List` that comes before the visible content at the top.
      * Without one, this shows the start.
      */
     scrollToPrevious(): void;
-    /** The same for the view that comes after the one at the top. Without one, this shows the end. */
+    /** The same for the item that comes after the one at the top. Without one, this shows the end. */
     scrollToNext(): void;
   }
 
@@ -215,11 +215,26 @@ declare module "bevy/ui" {
     fallback?: UiChild;
     children: UiChild | ((value: NonNullable<T>) => UiChild);
   }): UiElement;
-  export function For<T>(props: {
+
+  export interface ForProps<T> {
     each: MaybeReactive<readonly T[]>;
     key?: keyof T | ((item: T, index: number) => unknown);
     children: (item: T, index: number) => UiChild;
-  }): UiElement;
+  }
+
+  export interface ListProps<T> extends ForProps<T> {
+    /** Whether `scrollToPrevious` and `scrollToNext` of the `Scroll` can stop at an item. */
+    isStop?: (item: T) => boolean;
+  }
+
+  /** Shows one view for each item. */
+  export function For<T>(props: ForProps<T>): UiElement;
+  /**
+   * The same for many items in a `Scroll`, one below the other. Only the items that can be seen, and
+   * those close to them, have views. An item that comes back gets a new view, so what should not get
+   * lost has to be outside of it.
+   */
+  export function List<T>(props: ListProps<T>): UiElement;
   export function Fragment(props: { children?: UiChild }): UiElement;
 }
 

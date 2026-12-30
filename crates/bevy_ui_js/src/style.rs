@@ -227,8 +227,6 @@ pub struct UiJsStyle {
     pub overflow_x: Option<UiJsOverflow>,
     /// Vertical overflow behavior.
     pub overflow_y: Option<UiJsOverflow>,
-    /// Whether a `Scroll` node can go to the top of this node (`snap-start`).
-    pub snap_start: Option<bool>,
     /// Number of equal-width columns when using `Display::Grid` (`grid-cols-N`).
     pub grid_columns: Option<u16>,
     /// Main-axis flex direction.
@@ -309,7 +307,6 @@ impl UiJsStyle {
             z_index,
             overflow_x,
             overflow_y,
-            snap_start,
             grid_columns,
             flex_direction,
             flex_wrap,

@@ -495,15 +495,19 @@ impl JsRuntime {
         Ok(())
     }
 
+    fn out_of_memory(&self) -> JsError {
+        JsError::OutOfMemory(format!("script `{}` exceeded memory limit", self.name))
+    }
+
     /// Classifies a caught `QuickJS` error into [`JsError`].
     fn format_error<'js>(&self, ctx: &Ctx<'js>, caught: CaughtError<'js>) -> JsError {
         if self.time_limit.expired() {
             return JsError::Timeout(format!("script `{}` exceeded time limit", self.name));
         }
         match caught {
-            CaughtError::Error(rquickjs::Error::Allocation) => {
-                JsError::OutOfMemory(format!("script `{}` exceeded memory limit", self.name))
-            }
+            CaughtError::Error(rquickjs::Error::Allocation) => self.out_of_memory(),
+            // `QuickJS` throws `null` if there is no memory left even for the error.
+            CaughtError::Value(value) if value.is_null() => self.out_of_memory(),
             CaughtError::Error(err) => JsError::Exception(format!("{}: {err}", self.name)),
             CaughtError::Exception(err) => {
                 let message = err.to_string();

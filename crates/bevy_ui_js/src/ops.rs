@@ -1,7 +1,7 @@
 //! Compact batched UI operations (`UiJsOp`) emitted from TSX into Bevy ECS, and
 //! interaction events (`UiJsEvent`) dispatched back from Bevy observers to JS.
 
-use alloc::{boxed::Box, string::String};
+use alloc::{boxed::Box, string::String, vec::Vec};
 
 use bevy_ecs::entity::Entity;
 use serde::{Deserialize, Serialize};
@@ -18,6 +18,9 @@ pub enum UiJsTag {
     /// Transparent layout slot (`bevy_ui::GhostNode`) used for `<Show>`, `<For>`,
     /// and dynamic reactive child regions without adding a layout box.
     Fragment,
+    /// Transparent layout slot of a `<List>`. Its children are a spacer, a slot for the views of
+    /// the items that can be seen, and another spacer.
+    List,
     /// Flex/grid layout container (`bevy_ui::Node`).
     View,
     /// Text (`bevy_ui::widget::Text`).
@@ -167,13 +170,24 @@ pub enum UiJsOp {
         /// Target node ID.
         id: UiJsNodeId,
     },
-    /// Scrolls a `Scroll` node to the view with the class `snap-start` before or after the top of
-    /// what is visible.
-    ScrollToSnap {
+    /// Scrolls a `Scroll` node to the item of a [`UiJsTag::List`] before or after the top of what is
+    /// visible, out of those where it can stop.
+    ScrollToStop {
         /// Target node ID.
         id: UiJsNodeId,
         /// Whether to go to the one after it.
         is_next: bool,
+    },
+    /// Replaces items of a `List` node.
+    SpliceItems {
+        /// Target node ID.
+        id: UiJsNodeId,
+        /// Index of the first item to replace.
+        start: usize,
+        /// How many items to remove.
+        removed: usize,
+        /// For each new item, whether [`UiJsOp::ScrollToStop`] can put it at the top.
+        stops: Vec<bool>,
     },
     /// Sets the checked state of a `Checkbox` node.
     SetChecked {
@@ -236,5 +250,14 @@ pub enum UiJsEvent {
     Submit {
         /// Target node ID.
         id: UiJsNodeId,
+    },
+    /// Other items of a `List` should have views than until now, or its items changed.
+    ShowItems {
+        /// Target node ID.
+        id: UiJsNodeId,
+        /// Index of the first item that should have a view.
+        start: usize,
+        /// Index after the last one.
+        end: usize,
     },
 }

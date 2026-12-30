@@ -127,7 +127,6 @@ fn apply_token(style: &mut UiJsStyle, token: &str) {
         "overflow-y-clip" => style.overflow_y = Some(UiJsOverflow::Clip),
         "overflow-y-hidden" => style.overflow_y = Some(UiJsOverflow::Hidden),
         "overflow-y-scroll" | "overflow-y-auto" => style.overflow_y = Some(UiJsOverflow::Scroll),
-        "snap-start" => style.snap_start = Some(true),
 
         // Borders & corner radius
         "border" => style.border_width = UiJsEdges::all(UiJsLength::Px(1.0)),

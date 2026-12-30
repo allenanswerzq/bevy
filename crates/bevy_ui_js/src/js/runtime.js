@@ -467,8 +467,8 @@
     };
     if (type === "Scroll") {
       handle.scrollToEnd = () => emitOp(JSON.stringify({ ScrollToEnd: { id } }));
-      handle.scrollToPrevious = () => emitOp(JSON.stringify({ ScrollToSnap: { id, is_next: false } }));
-      handle.scrollToNext = () => emitOp(JSON.stringify({ ScrollToSnap: { id, is_next: true } }));
+      handle.scrollToPrevious = () => emitOp(JSON.stringify({ ScrollToStop: { id, is_next: false } }));
+      handle.scrollToNext = () => emitOp(JSON.stringify({ ScrollToStop: { id, is_next: true } }));
     }
     return handle;
   }
@@ -530,6 +530,105 @@
     }
   }
 
+  /** Returns the items of a `<For>` or `<List>`, each with the key that says which is which. */
+  function readItems({ each, key }) {
+    const items = typeof each === "function" ? each() : each;
+    if (!Array.isArray(items)) return [];
+    return items.map((item, index) => {
+      if (typeof key === "function") return { item, key: key(item, index) };
+      if (typeof key === "string" && item && typeof item === "object") return { item, key: item[key] };
+      return { item, key: item };
+    });
+  }
+
+  /**
+   * Returns a function that lets the node `slotId` show some items in their order, and takes the
+   * index of the first one too. Items that it already shows keep their views.
+   */
+  function createItemViews(slotId, renderItem) {
+    const itemsOwner = currentOwner;
+    let entries = [];
+    return (items, firstIndex) => {
+      const oldQueues = new Map();
+      for (const entry of entries) {
+        let q = oldQueues.get(entry.key);
+        if (!q) { q = []; oldQueues.set(entry.key, q); }
+        q.push(entry);
+      }
+      const nextEntries = [];
+      const reused = new Set();
+      if (typeof renderItem === "function") {
+        for (let i = 0; i < items.length; i++) {
+          const { item, key } = items[i];
+          const q = oldQueues.get(key);
+          if (q && q.length > 0) {
+            const reusedEntry = q.shift();
+            reused.add(reusedEntry.slotId);
+            nextEntries.push(reusedEntry);
+          } else {
+            const itemOwner = createOwner(itemsOwner);
+            let itemSlotId;
+            runWithOwner(itemOwner, () => {
+              itemSlotId = allocNode("Fragment", slotId);
+              untrack(() => mountChild(itemSlotId, renderItem(item, firstIndex + i), null));
+            });
+            nextEntries.push({ key, slotId: itemSlotId, owner: itemOwner });
+          }
+        }
+      }
+      // Dispose removed items first so surviving order matches remaining children.
+      for (const q of oldQueues.values()) {
+        for (const entry of q) disposeOwner(entry.owner);
+      }
+      // Go from the last item to the first, and attach those that are not in front of the one
+      // after them yet. `unplaced` ends with the last item that is still where it was before.
+      const unplaced = entries.filter((entry) => reused.has(entry.slotId));
+      const moved = new Set();
+      let anchor = null;
+      for (let i = nextEntries.length - 1; i >= 0; i--) {
+        const entry = nextEntries[i];
+        while (moved.has(unplaced.at(-1))) unplaced.pop();
+        if (unplaced.at(-1) === entry) {
+          unplaced.pop();
+        } else {
+          attach(slotId, entry.slotId, anchor);
+          moved.add(entry);
+        }
+        anchor = entry.slotId;
+      }
+      entries = nextEntries;
+    };
+  }
+
+  /**
+   * Tells the list `id` how to get from `items` to `nextItems`. It remembers how high each item is,
+   * so those that are in both stay.
+   */
+  function spliceItems(id, items, nextItems, isStop) {
+    const keys = new Set(items.map(({ key }) => key));
+    const nextKeys = new Set(nextItems.map(({ key }) => key));
+    let index = 0;
+    let nextIndex = 0;
+    while (index < items.length || nextIndex < nextItems.length) {
+      const firstRemoved = index;
+      const start = nextIndex;
+      while (items[index]?.key !== nextItems[nextIndex]?.key) {
+        const isGone = index < items.length && !nextKeys.has(items[index].key);
+        const isNew = nextIndex < nextItems.length && !keys.has(nextItems[nextIndex].key);
+        // An item that moved is neither, so it is removed in one place and added in the other.
+        if (index < items.length && (isGone || !isNew)) index += 1;
+        if (nextIndex < nextItems.length && !isGone) nextIndex += 1;
+      }
+      const removed = index - firstRemoved;
+      const stops = nextItems.slice(start, nextIndex).map(({ item }) => Boolean(isStop?.(item)));
+      if (removed > 0 || stops.length > 0) {
+        emitOp(JSON.stringify({ SpliceItems: { id, start, removed, stops } }));
+      }
+      index += 1;
+      nextIndex += 1;
+    }
+  }
+
   function mountElement(parentId, el, beforeId) {
     const { type, props = {} } = el;
     if (type === Fragment) {
@@ -562,66 +661,29 @@
     if (type === For) {
       const slotId = allocNode("Fragment", parentId);
       attach(parentId, slotId, beforeId);
-      const forOwner = currentOwner;
-      let entries = [];
-      const keyProp = props.key;
-      effect(() => {
-        const list = typeof props.each === "function" ? props.each() : props.each;
-        const oldQueues = new Map();
-        for (const entry of entries) {
-          let q = oldQueues.get(entry.key);
-          if (!q) { q = []; oldQueues.set(entry.key, q); }
-          q.push(entry);
-        }
-        const nextEntries = [];
-        const reused = new Set();
-        if (Array.isArray(list) && typeof props.children === "function") {
-          for (let i = 0; i < list.length; i++) {
-            const item = list[i];
-            let key;
-            if (typeof keyProp === "function") key = keyProp(item, i);
-            else if (typeof keyProp === "string" && item && typeof item === "object") key = item[keyProp];
-            else key = item;
-
-            const q = oldQueues.get(key);
-            if (q && q.length > 0) {
-              const reusedEntry = q.shift();
-              reused.add(reusedEntry.slotId);
-              nextEntries.push(reusedEntry);
-            } else {
-              const itemOwner = createOwner(forOwner);
-              let itemSlotId;
-              runWithOwner(itemOwner, () => {
-                itemSlotId = allocNode("Fragment", slotId);
-                untrack(() => mountChild(itemSlotId, props.children(item, i), null));
-              });
-              nextEntries.push({ key, slotId: itemSlotId, owner: itemOwner });
-            }
-          }
-        }
-        // Dispose removed items first so surviving order matches remaining children.
-        for (const q of oldQueues.values()) {
-          for (const entry of q) disposeOwner(entry.owner);
-        }
-        // Go from the last item to the first, and attach those that are not in front of the one
-        // after them yet. `unplaced` ends with the last item that is still where it was before.
-        const unplaced = entries.filter((entry) => reused.has(entry.slotId));
-        const moved = new Set();
-        let anchor = null;
-        for (let i = nextEntries.length - 1; i >= 0; i--) {
-          const entry = nextEntries[i];
-          while (moved.has(unplaced.at(-1))) unplaced.pop();
-          if (unplaced.at(-1) === entry) {
-            unplaced.pop();
-          } else {
-            attach(slotId, entry.slotId, anchor);
-            moved.add(entry);
-          }
-          anchor = entry.slotId;
-        }
-        entries = nextEntries;
-      });
+      const showItems = createItemViews(slotId, props.children);
+      effect(() => showItems(readItems(props), 0));
       return [slotId];
+    }
+    if (type === List) {
+      const listId = allocNode("List", parentId);
+      attach(parentId, listId, beforeId);
+      const [, slotId] = ["View", "Fragment", "View"].map((tag) => {
+        const id = allocNode(tag, listId);
+        attach(listId, id, null);
+        return id;
+      });
+      const showItems = createItemViews(slotId, props.children);
+      let items = [];
+      effect(() => {
+        const nextItems = readItems(props);
+        untrack(() => spliceItems(listId, items, nextItems, props.isStop));
+        items = nextItems;
+      });
+      handlers.set(listId, {
+        onShowItems: ([start, end]) => showItems(items.slice(start, end), start),
+      });
+      return [listId];
     }
     if (typeof type === "function") {
       const rendered = untrack(() => type(props));
@@ -736,6 +798,7 @@
   function SliderThumb(props) { return jsx("SliderThumb", props); }
   function Show(props) { return jsx(Show, props); }
   function For(props) { return jsx(For, props); }
+  function List(props) { return jsx(List, props); }
   function Fragment(props) { return jsx(Fragment, props); }
 
   function mount(rootFn, entity = null) {
@@ -766,12 +829,14 @@
     if (kind === "press" && typeof entry.onPress === "function") entry.onPress();
     else if (kind === "change" && typeof entry.onChange === "function") entry.onChange(value);
     else if (kind === "submit" && typeof entry.onSubmit === "function") entry.onSubmit();
+    else if (kind === "show_items") entry.onShowItems(value);
   }
 
   const api = {
     signal, memo, effect, batch, untrack, onCleanup, mount,
     jsx, jsxs: jsx, Fragment,
     View, Text, Embed, Scroll, Button, Input, TextArea, Checkbox, Slider, SliderThumb, Show, For,
+    List,
   };
   return { api, dispatchEvent };
 })

@@ -193,6 +193,7 @@ impl Plugin for UiPlugin {
                     .in_set(UiSystems::Prepare)
                     .before(bevy_app::TransformGizmoRenderStep),
                 clear_transient_dirty_flags.in_set(UiSystems::Prepare),
+                update_stick_to_end.in_set(UiSystems::Prepare),
                 (
                     update_ui_roots,
                     sync_taffy_styles_with_nodes,

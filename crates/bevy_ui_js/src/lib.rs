@@ -9,8 +9,8 @@
 //!
 //! Designed for clarity and LLM code-generation ergonomics: standard `.tsx`
 //! components (`<View>`, `<Text>`, `<Embed>`, `<Scroll>`, `<Button>`, `<Input>`,
-//! `<TextArea>`, `<Checkbox>`, `<Slider>`, `<SliderThumb>`, `<Show>`, `<For>`) emit compact
-//! [`UiJsOp`] batches instead of diffing a Virtual DOM,
+//! `<TextArea>`, `<Checkbox>`, `<Slider>`, `<SliderThumb>`, `<Show>`, `<For>`, `<List>`) emit
+//! compact [`UiJsOp`] batches instead of diffing a Virtual DOM,
 //! [`parse_tailwind_classes`] compiles Tailwind utilities into [`UiJsStyle`],
 //! and [`JsUiPlugin`] reconciles those ops onto real Bevy UI entities under a
 //! [`UiJsRoot`]. Classes that start with `dark:` count while [`ColorScheme`] says so.
@@ -57,9 +57,9 @@ extern crate alloc;
 
 mod extension;
 mod input;
+mod list;
 mod ops;
 mod plugin;
-mod scroll_snap;
 mod style;
 mod tailwind;
 

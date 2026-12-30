@@ -29,7 +29,7 @@ const api = globalThis[Symbol.for("bevy.ui.api")];
 export const {
   signal, memo, effect, batch, untrack, onCleanup, mount,
   View, Text, Embed, Scroll, Button, Input, TextArea, Checkbox, Slider, SliderThumb, Show, For,
-  Fragment,
+  List, Fragment,
 } = api;
 "#;
 
@@ -93,6 +93,9 @@ impl UiJsExtension {
                     func.call::<_, ()>(("change", *id, value.as_str()))
                 }
                 UiJsEvent::Submit { id } => func.call::<_, ()>(("submit", *id, ())),
+                UiJsEvent::ShowItems { id, start, end } => {
+                    func.call::<_, ()>(("show_items", *id, &[*start, *end][..]))
+                }
             }
         })
     }

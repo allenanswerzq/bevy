@@ -15,7 +15,7 @@ use bevy_ecs::{
     query::{Changed, With},
     resource::Resource,
     schedule::{common_conditions::resource_exists, IntoScheduleConfigs, SystemSet},
-    system::{Commands, NonSendMut, Query, Res},
+    system::{Commands, In, IntoSystem, NonSend, NonSendMut, Query, Res, SystemParam},
     world::{EntityWorldMut, World},
 };
 use bevy_input_focus::AutoFocus;
@@ -26,6 +26,7 @@ use bevy_text::{
     TextColor, TextEdit, TextFont, TextLayout, TextSpan,
 };
 use bevy_ui::{
+    ui_layout_system, update_computed_nodes, update_stick_to_end,
     widget::{update_editable_text_content_size, Text},
     AlignItems, AlignSelf, BackgroundColor, BorderColor, BorderRadius, Checked, ComputedNode,
     Display, FlexDirection, FlexWrap, GhostNode, InteractionDisabled, JustifyContent, Node,
@@ -42,8 +43,8 @@ use tracing::error;
 use crate::{
     extension::UiJsExtension,
     input::{fit_text_areas, script_input, ScriptTextArea},
+    list::{measure_items, request_items, scroll_to_stop, List},
     ops::{UiJsEvent, UiJsNodeId, UiJsOp, UiJsTag},
-    scroll_snap::{scroll_to_snap, SnapStart},
     style::{
         ColorScheme, UiJsAlign, UiJsDisplay, UiJsEdges, UiJsFlexDirection, UiJsFontStyle,
         UiJsJustify, UiJsLength, UiJsOverflow, UiJsPosition, UiJsStyle, UiJsTextAlign,
@@ -61,11 +62,18 @@ use crate::{
 #[derive(Component, Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct UiJsRoot;
 
-/// System set in [`PostUpdate`] where [`JsUiPlugin`] reconciles queued
+/// System sets in [`PostUpdate`] where [`JsUiPlugin`] reconciles queued
 /// [`UiJsOp`] batches onto Bevy UI entities, before they are laid out and put
-/// in the order in which they are drawn.
+/// in the order in which they are drawn. They run one after another.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub struct UiJsSystems;
+pub enum UiJsSystems {
+    /// Applies what scripts did to their views so far.
+    Apply,
+    /// Lets scripts build views for the items of each `<List>` that can be seen now.
+    ShowItems,
+    /// Applies what scripts did since then.
+    ApplyItems,
+}
 
 /// Thread-safe inbox of the [`UiJsEvent`]s that each script gets on the next [`Update`].
 #[derive(Resource, Clone, Default)]
@@ -158,7 +166,6 @@ struct AppliedStyleComponents {
     text_font: bool,
     text_layout: bool,
     z_index: bool,
-    snap_start: bool,
 }
 
 struct MountedNode {
@@ -228,14 +235,33 @@ impl Plugin for JsUiPlugin {
         app.init_resource::<ColorScheme>();
         app.init_resource::<UiJsEventInbox>();
         app.world_mut().init_non_send::<UiJsTrees>();
-        app.add_systems(Update, dispatch_ui_js_events.after(JsSystems));
+        app.add_systems(Update, take_events.pipe(send_events).after(JsSystems));
+        app.configure_sets(
+            PostUpdate,
+            (
+                UiJsSystems::Apply.before(UiSystems::Prepare),
+                // By then, all that moves a `Scroll` has done so.
+                UiJsSystems::ShowItems
+                    .in_set(UiSystems::Prepare)
+                    .after(update_stick_to_end),
+                UiJsSystems::ApplyItems
+                    .in_set(UiSystems::Prepare)
+                    .before(UiSystems::Stack),
+            )
+                .chain(),
+        );
         app.add_systems(
             PostUpdate,
             (
-                reconcile_ui_js_trees
-                    .in_set(UiJsSystems)
-                    .before(UiSystems::Prepare)
-                    .before(UiSystems::Stack),
+                reconcile_ui_js_trees.in_set(UiJsSystems::Apply),
+                request_items
+                    .pipe(send_events)
+                    .in_set(UiJsSystems::ShowItems),
+                apply_item_ops.in_set(UiJsSystems::ApplyItems),
+                measure_items
+                    .in_set(UiSystems::Layout)
+                    .after(ui_layout_system)
+                    .before(update_computed_nodes),
                 fit_text_areas
                     .in_set(UiSystems::Content)
                     .before(update_editable_text_content_size)
@@ -247,16 +273,16 @@ impl Plugin for JsUiPlugin {
     }
 }
 
-fn dispatch_ui_js_events(world: &mut World) {
-    let Some(events) = world.get_resource::<UiJsEventInbox>().map(|inbox| {
-        let mut guard = inbox
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        core::mem::take(&mut *guard)
-    }) else {
-        return;
-    };
+fn take_events(inbox: Res<UiJsEventInbox>) -> Vec<(Entity, UiJsEvent)> {
+    let mut events = inbox
+        .0
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    core::mem::take(&mut *events)
+}
+
+/// Runs what scripts do on each event. The entity next to it is the one of the script.
+fn send_events(In(events): In<Vec<(Entity, UiJsEvent)>>, world: &mut World) {
     if events.is_empty() {
         return;
     }
@@ -280,18 +306,74 @@ fn dispatch_ui_js_events(world: &mut World) {
     });
 }
 
+/// What it takes to change the views of scripts.
+#[derive(SystemParam)]
+struct UiJsTreeEditor<'w, 's> {
+    commands: Commands<'w, 's>,
+    runtimes: NonSend<'w, JsRuntimes>,
+    trees: NonSendMut<'w, UiJsTrees>,
+    inbox: Res<'w, UiJsEventInbox>,
+    color_scheme: Res<'w, ColorScheme>,
+    modules: Query<'w, 's, Entity, With<JsModule>>,
+}
+
+impl UiJsTreeEditor<'_, '_> {
+    /// Applies all queued [`UiJsOp`]s, and then despawns what they and `removed` took out of the
+    /// views. Until then, other scripts can still change their views in it.
+    fn apply_ops(&mut self, mut removed: Vec<Entity>) {
+        for root_entity in &self.modules {
+            let Some(runtime) = self.runtimes.get(root_entity) else {
+                continue;
+            };
+            let ops = UiJsExtension::drain_ops(runtime);
+            if ops.is_empty() {
+                continue;
+            }
+            let tree = self
+                .trees
+                .roots
+                .entry(root_entity)
+                .or_insert_with(|| MountedTree {
+                    color_scheme: *self.color_scheme,
+                    ..MountedTree::default()
+                });
+            for op in ops {
+                apply_ui_op(
+                    &mut self.commands,
+                    root_entity,
+                    tree,
+                    &mut removed,
+                    &self.inbox,
+                    op,
+                );
+            }
+        }
+
+        for entity in removed {
+            if let Ok(mut ec) = self.commands.get_entity(entity) {
+                ec.try_despawn();
+            }
+        }
+    }
+}
+
+fn apply_item_ops(mut editor: UiJsTreeEditor) {
+    editor.apply_ops(Vec::new());
+}
+
 fn reconcile_ui_js_trees(
-    mut commands: Commands,
-    runtimes: NonSendMut<JsRuntimes>,
-    mut trees: NonSendMut<UiJsTrees>,
-    inbox: Res<UiJsEventInbox>,
-    color_scheme: Res<ColorScheme>,
+    mut editor: UiJsTreeEditor,
     mut removed_modules: RemovedComponents<JsModule>,
     reloaded: Query<Entity, Changed<JsModule>>,
-    modules: Query<Entity, With<JsModule>>,
 ) {
-    // What leaves the views is only despawned at the end. Until then, other scripts can still
-    // change their views in it.
+    let UiJsTreeEditor {
+        commands,
+        runtimes,
+        trees,
+        inbox,
+        color_scheme,
+        ..
+    } = &mut editor;
     let mut removed: Vec<Entity> = Vec::new();
 
     // Clean up despawned, removed, unloaded, or hot-reloaded TSX roots before applying fresh ops.
@@ -315,47 +397,23 @@ fn reconcile_ui_js_trees(
 
     // A view ends together with the entity that it was mounted into.
     for (&root_entity, tree) in &mut trees.roots {
-        for (id, entity) in despawned(&mut commands, &tree.mount_points) {
+        for (id, entity) in despawned(commands, &tree.mount_points) {
             tree.remove_subtree(id);
             inbox.push(root_entity, UiJsEvent::Unmount { entity });
         }
         // Without this, the views after it would end up in the wrong place.
-        for (id, _) in despawned(&mut commands, &tree.embedded) {
+        for (id, _) in despawned(commands, &tree.embedded) {
             tree.remove_subtree(id);
         }
     }
 
     for tree in trees.roots.values_mut() {
-        if tree.color_scheme != *color_scheme {
-            apply_color_scheme(&mut commands, tree, *color_scheme);
+        if tree.color_scheme != **color_scheme {
+            apply_color_scheme(commands, tree, **color_scheme);
         }
     }
 
-    for root_entity in &modules {
-        let Some(runtime) = runtimes.get(root_entity) else {
-            continue;
-        };
-        let ops = UiJsExtension::drain_ops(runtime);
-        if ops.is_empty() {
-            continue;
-        }
-        let tree = trees
-            .roots
-            .entry(root_entity)
-            .or_insert_with(|| MountedTree {
-                color_scheme: *color_scheme,
-                ..MountedTree::default()
-            });
-        for op in ops {
-            apply_ui_op(&mut commands, root_entity, tree, &mut removed, &inbox, op);
-        }
-    }
-
-    for entity in removed {
-        if let Ok(mut ec) = commands.get_entity(entity) {
-            ec.try_despawn();
-        }
-    }
+    editor.apply_ops(removed);
 }
 
 /// Lists those of `entities` that do not exist anymore.
@@ -513,9 +571,22 @@ fn apply_ui_op(
                 commands.entity(node.entity).queue(scroll_to_end);
             }
         }
-        UiJsOp::ScrollToSnap { id, is_next } => {
+        UiJsOp::ScrollToStop { id, is_next } => {
             if let Some(node) = tree.nodes.get(&id) {
-                commands.run_system_cached_with(scroll_to_snap, (node.entity, is_next));
+                commands.run_system_cached_with(scroll_to_stop, (node.entity, is_next));
+            }
+        }
+        UiJsOp::SpliceItems {
+            id,
+            start,
+            removed,
+            stops,
+        } => {
+            if let Some(node) = tree.nodes.get(&id) {
+                commands
+                    .entity(node.entity)
+                    .entry::<List>()
+                    .and_modify(move |mut list| list.splice(start, removed, stops));
             }
         }
         UiJsOp::SetChecked { id, checked } => {
@@ -586,6 +657,7 @@ fn spawn_node_entity(
 ) -> Entity {
     match tag {
         UiJsTag::Fragment => commands.spawn(GhostNode).id(),
+        UiJsTag::List => commands.spawn((GhostNode, List::new(root_entity, id))).id(),
         UiJsTag::View => commands.spawn(Node::default()).id(),
         UiJsTag::Text => commands
             .spawn((Node::default(), Text::new(String::new())))
@@ -675,6 +747,9 @@ fn scroll_to_end(mut view: EntityWorldMut) {
     if let Some(mut position) = view.get_mut::<ScrollPosition>() {
         position.y = end;
     }
+    if let Some(mut stick_to_end) = view.get_mut::<StickToEnd>() {
+        stick_to_end.is_at_end = true;
+    }
 }
 
 /// Gives all nodes of `tree` the style that they have in `color_scheme`.
@@ -691,7 +766,7 @@ fn apply_style(commands: &mut Commands, tree: &mut MountedTree, id: UiJsNodeId) 
         return;
     };
     match node.tag {
-        UiJsTag::Fragment => return,
+        UiJsTag::Fragment | UiJsTag::List => return,
         UiJsTag::TextSpan => {}
         _ => apply_box_style(commands, node, tree.color_scheme),
     }
@@ -893,14 +968,6 @@ fn apply_box_style(commands: &mut Commands, node: &mut MountedNode, color_scheme
     } else if node.applied.z_index {
         ec.remove::<ZIndex>();
         node.applied.z_index = false;
-    }
-
-    if style.snap_start == Some(true) {
-        ec.insert(SnapStart);
-        node.applied.snap_start = true;
-    } else if node.applied.snap_start {
-        ec.remove::<SnapStart>();
-        node.applied.snap_start = false;
     }
 
     if let Some(bg) = style.background_color {

@@ -454,9 +454,9 @@ impl From<BVec2> for IgnoreScroll {
 #[derive(Component, Debug, Clone, PartialEq, Reflect)]
 #[reflect(Component, Default, Debug, PartialEq, Clone)]
 pub struct StickToEnd {
-    /// Whether the element follows its content. The layout updates this, and has to remember it
-    /// because an element has no size while it is hidden.
-    pub(crate) is_at_end: bool,
+    /// Whether the element follows its content. Changes of the [`ScrollPosition`] and the layout
+    /// update this. It has to be remembered, because an element has no size while it is hidden.
+    pub is_at_end: bool,
 }
 
 impl Default for StickToEnd {

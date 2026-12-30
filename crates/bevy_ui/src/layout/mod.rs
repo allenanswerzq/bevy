@@ -109,6 +109,23 @@ pub fn clear_transient_dirty_flags(mut computed_layout_query: Query<&mut Compute
         });
 }
 
+/// Lets each [`StickToEnd`] whose [`ScrollPosition`] was moved follow its content if it is at the
+/// end now, and otherwise no longer.
+///
+/// Runs in [`UiSystems::Prepare`](`super::UiSystems::Prepare`), because whoever moved it only knew
+/// the end from before the layout.
+pub fn update_stick_to_end(
+    mut moved_query: Query<
+        (&mut StickToEnd, &ScrollPosition, &ComputedNode),
+        Changed<ScrollPosition>,
+    >,
+) {
+    for (mut stick_to_end, scroll_position, computed_node) in &mut moved_query {
+        let scroll_end = computed_node.max_scroll_position().y * computed_node.inverse_scale_factor;
+        stick_to_end.is_at_end = scroll_position.y >= scroll_end;
+    }
+}
+
 /// Updates the lists of root nodes.
 ///
 /// Runs in [`UiSystems::Layout`](`super::UiSystems::Layout`).
@@ -627,8 +644,6 @@ fn update_uinode_geometry_recursive(
             return;
         };
 
-        let previous_scroll_end =
-            computed_node.max_scroll_position().y * computed_node.inverse_scale_factor;
         let layout_size = Vec2::new(layout.size.width, layout.size.height);
 
         // Taffy layout position of the top-left corner of the node, relative to its parent.
@@ -757,10 +772,7 @@ fn update_uinode_geometry_recursive(
             && let Some(mut logical_scroll_position) = maybe_scroll_position
         {
             let scroll_end = max_scroll_position.y * inverse_target_scale_factor;
-            if logical_scroll_position.is_changed() {
-                // Whoever moved it only knew the previous end.
-                stick_to_end.is_at_end = logical_scroll_position.y >= previous_scroll_end;
-            } else if logical_scroll_position.y >= scroll_end && !computed_node.is_empty() {
+            if logical_scroll_position.y >= scroll_end && !computed_node.is_empty() {
                 // The end came into view because the node grew or its content shrank.
                 stick_to_end.is_at_end = true;
             }
@@ -776,7 +788,8 @@ fn update_uinode_geometry_recursive(
 
         let physical_scroll_position = clamped_scroll_position.floor();
 
-        if computed_node.scroll_position != physical_scroll_position {
+        let is_scrolled = computed_node.scroll_position != physical_scroll_position;
+        if is_scrolled {
             computed_node.scroll_position = physical_scroll_position;
         }
 
@@ -785,8 +798,10 @@ fn update_uinode_geometry_recursive(
             child_stack.extend(children);
             let end = child_stack.len();
 
-            let inherited_force_update =
-                force_update || computed_layout.layout_dirty() || computed_layout.self_dirty();
+            let inherited_force_update = force_update
+                || is_scrolled
+                || computed_layout.layout_dirty()
+                || computed_layout.self_dirty();
             for child_index in start..end {
                 update_uinode_geometry_recursive(
                     root,
