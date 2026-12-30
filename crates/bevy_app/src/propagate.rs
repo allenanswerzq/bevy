@@ -132,6 +132,8 @@ pub struct PropagateSet<C: Component + Clone + PartialEq> {
 
 /// Internal struct for managing propagation
 #[derive(Component, Clone, PartialEq, Debug)]
+// Whole trees of entities get it at once, which must not move all their other components.
+#[component(storage = "SparseSet")]
 #[cfg_attr(
     feature = "bevy_reflect",
     derive(Reflect),

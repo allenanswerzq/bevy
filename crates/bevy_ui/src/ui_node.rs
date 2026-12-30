@@ -2841,6 +2841,8 @@ impl Default for CalculatedClipRect {
 /// The calculated clipping inherited by the node.
 #[derive(Component, Clone, Debug, PartialEq, Reflect)]
 #[reflect(Component, Default, Debug, PartialEq, Clone)]
+// Whole trees of nodes get and lose it at once, which must not move all their other components.
+#[component(storage = "SparseSet")]
 pub enum CalculatedClip {
     /// Clip rects inherited from ancestors.
     Rects(SmallVec<[CalculatedClipRect; 2]>),
