@@ -55,6 +55,13 @@ impl JsImportMap {
         self
     }
 
+    /// Returns the in-memory [`JsModule`] registered under `name`.
+    #[must_use]
+    pub fn get_module(&self, name: &str) -> Option<JsModule> {
+        let source = self.sources.get(name)?;
+        Some(JsModule::name(name).from_source(source))
+    }
+
     /// Maps an exact `specifier` (e.g., `"three/webgpu"`) to a host file path.
     ///
     /// Relative imports inside that file are confined to its parent directory.

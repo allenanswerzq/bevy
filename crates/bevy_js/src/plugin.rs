@@ -397,10 +397,6 @@ impl Drop for RuntimesScope<'_> {
 }
 
 fn step_modules(world: &mut World, state: &mut SystemState<StepModulesState<'_, '_>>) {
-    let import_map = world
-        .get_resource::<JsImportMap>()
-        .cloned()
-        .unwrap_or_default();
     let delta_secs = world
         .get_resource::<Time>()
         .map_or(0.0, Time::delta_secs_f64);
@@ -435,6 +431,10 @@ fn step_modules(world: &mut World, state: &mut SystemState<StepModulesState<'_, 
             if tick.is_some() && runtimes.processed_ticks.get(entity).copied() == tick {
                 continue;
             }
+            let import_map = world
+                .get_resource::<JsImportMap>()
+                .cloned()
+                .unwrap_or_default();
             let _ = runtimes.load_in_world(world, *entity, module, &import_map);
         }
 
