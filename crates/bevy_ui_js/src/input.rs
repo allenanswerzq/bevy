@@ -105,7 +105,7 @@ pub(crate) fn script_input(root_entity: Entity, id: UiJsNodeId) -> impl Bundle {
         },
         observe(send_changed_text),
         observe(handle_enter),
-        observe(pass_on_unused_arrows),
+        observe(pass_on_unused_keys),
     )
 }
 
@@ -154,8 +154,9 @@ fn handle_enter(
     press.propagate(false);
 }
 
-/// Lets the parents of a text field have an arrow key that leads to no other line.
-fn pass_on_unused_arrows(
+/// Lets the parents of a text field have a key that does nothing in it: an arrow that leads to no
+/// other line, or copy and cut while no text is selected.
+fn pass_on_unused_keys(
     mut press: On<FocusedInput<KeyboardInput>>,
     mut fields: Query<&mut EditableText, With<ScriptInput>>,
     mut editor: TextEditor,
@@ -168,17 +169,27 @@ fn pass_on_unused_arrows(
         return;
     };
     let edits = &mut field.pending_edits;
-    let Some(arrow) =
-        edits.pop_if(|edit| matches!(edit, TextEdit::Up(false) | TextEdit::Down(false)))
-    else {
+    let Some(edit) = edits.pop_if(|edit| {
+        matches!(
+            edit,
+            TextEdit::Up(false) | TextEdit::Down(false) | TextEdit::Copy | TextEdit::Cut
+        )
+    }) else {
         return;
     };
     // The cursor may still have to move for the keys before this one.
     editor.apply_edits(&mut field);
-    let line = editor.cursor_line(&mut field);
-    field.queue_edit(arrow);
-    editor.apply_edits(&mut field);
-    press.propagate(editor.cursor_line(&mut field) == line);
+    let is_unused = if matches!(edit, TextEdit::Copy | TextEdit::Cut) {
+        let has_selection = field.editor.selected_text().is_some();
+        field.queue_edit(edit);
+        !has_selection
+    } else {
+        let line = editor.cursor_line(&mut field);
+        field.queue_edit(edit);
+        editor.apply_edits(&mut field);
+        editor.cursor_line(&mut field) == line
+    };
+    press.propagate(is_unused);
 }
 
 /// Makes each text field with several lines as high as its text, including what was typed in this
