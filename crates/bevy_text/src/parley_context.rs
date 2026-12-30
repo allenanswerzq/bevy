@@ -4,7 +4,7 @@ use bevy_derive::Deref;
 use bevy_derive::DerefMut;
 use bevy_ecs::resource::Resource;
 use bevy_platform::collections::HashMap;
-use parley::fontique::{FallbackKey, FamilyId, Script};
+use parley::fontique::{Collection, CollectionOptions, FallbackKey, FamilyId, Script, SourceCache};
 use parley::FontContext;
 use parley::LayoutContext;
 use swash::scale::ScaleContext;
@@ -48,6 +48,27 @@ pub struct FontCx {
 }
 
 impl FontCx {
+    /// Creates a font database that only has the fonts loaded as assets.
+    ///
+    /// Searching for the fonts of the system takes time and memory. An app that doesn't use them
+    /// can insert this before it adds [`TextPlugin`](crate::TextPlugin).
+    /// [`Collection::load_system_fonts`] adds them later, for text that is laid out after that.
+    pub fn without_system_fonts() -> Self {
+        let collection = Collection::new(CollectionOptions {
+            system_fonts: false,
+            ..CollectionOptions::default()
+        });
+        Self {
+            context: FontContext {
+                collection,
+                source_cache: SourceCache::default(),
+            },
+            generic_families: HashMap::default(),
+            fallback_families: Vec::new(),
+            fallbacks_added: false,
+        }
+    }
+
     /// Get the family name associated with a [`FontSource`].
     ///
     /// If the `FontSource` is a `Handle`, returns `None`. The family name can be found by using the handle to look

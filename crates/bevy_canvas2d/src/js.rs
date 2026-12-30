@@ -17,13 +17,12 @@ use bevy_js::{
     JsAppExt, JsExtension, JsExtensionData, JsRuntime, JsRuntimes,
 };
 use bevy_platform::collections::HashMap;
-use bevy_text::FontCx;
 use serde::de::DeserializeOwned;
 
 use crate::{
     color::parse_css_color,
     ops::{CanvasOp, CanvasPathEl},
-    plugin::{upload_rgba_to_image, with_shared_fonts, Canvas2dImage},
+    plugin::{upload_rgba_to_image, Canvas2dImage},
     registry::Canvas2dRegistry,
 };
 
@@ -120,7 +119,6 @@ fn sync_js_canvas2d_images(
     mut commands: Commands,
     runtimes: NonSendMut<JsRuntimes>,
     mut images: ResMut<Assets<Image>>,
-    mut font_cx: Option<ResMut<FontCx>>,
     existing: Query<&Canvas2dImage>,
     // Track `(state_ptr, version)` so hot-reloaded runtimes always re-upload.
     mut uploaded: Local<HashMap<Entity, (usize, u64)>>,
@@ -150,12 +148,7 @@ fn sync_js_canvas2d_images(
         if uploaded.get(&entity).copied() == Some((state_key, version)) {
             continue;
         }
-        let rendered = with_shared_fonts(
-            guard.registry.engine_mut(),
-            font_cx.as_deref_mut(),
-            |engine| engine.read_rgba(1),
-        );
-        if let Some((width, height, rgba)) = rendered {
+        if let Some((width, height, rgba)) = guard.registry.read_rgba(1) {
             upload_rgba_to_image(
                 &mut commands,
                 &mut images,

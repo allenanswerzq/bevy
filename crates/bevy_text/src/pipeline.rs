@@ -445,6 +445,10 @@ impl TextPipeline {
                                     )?
                                 }
                             };
+                            // Empty glyphs, such as spaces, are not drawn.
+                            if atlas_info.rect.is_empty() {
+                                continue;
+                            }
 
                             let size = atlas_info.rect.size();
 
@@ -501,7 +505,7 @@ impl TextPipeline {
 pub struct TextLayoutInfo {
     /// The target scale factor for this text layout
     pub scale_factor: f32,
-    /// Scaled and positioned glyphs in screenspace
+    /// Scaled and positioned glyphs in screenspace, without empty ones such as spaces
     pub glyphs: Vec<PositionedGlyph>,
     /// Geometry of each text run used to render text decorations like background colors, strikethrough, and underline.
     /// A run in `bevy_text` is a contiguous sequence of glyphs on a line that share the same text attributes like font,

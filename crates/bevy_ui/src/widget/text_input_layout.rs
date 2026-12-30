@@ -651,6 +651,10 @@ fn push_run_glyphs(
                 atlas_info
             }
         };
+        // Empty glyphs, such as spaces, are not drawn.
+        if atlas_info.rect.is_empty() {
+            continue;
+        }
 
         glyphs.push(PositionedGlyph {
             position: glyph_pos + atlas_info.rect.size() / 2. + atlas_info.offset,

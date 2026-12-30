@@ -5,6 +5,8 @@
 //! only re-upload pixels when a canvas actually changed.
 
 use alloc::vec::Vec;
+use core::cell::LazyCell;
+
 use bevy_platform::collections::HashMap;
 
 use crate::{
@@ -17,7 +19,8 @@ use crate::{
 
 /// Shared 2D canvas and decoded-image registry with per-surface version tracking.
 pub struct Canvas2dRegistry {
-    engine: CanvasEngine,
+    /// Created when it is first used, because it searches for the fonts of the system.
+    engine: LazyCell<CanvasEngine>,
     versions: HashMap<u32, u64>,
     next_id: u32,
 }
@@ -33,7 +36,7 @@ impl Canvas2dRegistry {
     #[must_use]
     pub fn new() -> Self {
         Self {
-            engine: CanvasEngine::new(),
+            engine: LazyCell::new(CanvasEngine::new),
             versions: HashMap::default(),
             next_id: 1,
         }

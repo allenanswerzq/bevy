@@ -197,12 +197,15 @@ pub fn add_glyph_to_atlas(
             .size
             .height
             .max(glyph_texture.width());
-        // Returns the smallest power-of-two atlas size that fits the glyph and its
-        // required padding, with a minimum size of 512 pixels.
-        let containing = glyph_max_size
+        // The smallest power-of-two atlas size that fits the glyph and its required padding.
+        let mut containing = glyph_max_size
             .saturating_add(GLYPH_ATLAS_PADDING * 2)
-            .next_power_of_two()
-            .max(512);
+            .next_power_of_two();
+        // Leave room for more glyphs, except after an empty one such as a space. Those are not
+        // drawn, and a font without any other glyphs needs no large texture.
+        if glyph_texture.size().min_element() > 0 {
+            containing = containing.max(512);
+        }
 
         let mut new_atlas = FontAtlas::new(textures, UVec2::splat(containing), font_smoothing);
 

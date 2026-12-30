@@ -66,7 +66,7 @@ impl Plugin for Canvas2dPlugin {
 
 /// Temporarily swaps Bevy's [`FontCx`] into a [`CanvasEngine`] and restores it
 /// automatically on drop so UI text and Canvas 2D share one Parley font database.
-pub(crate) fn with_shared_fonts<R>(
+fn with_shared_fonts<R>(
     engine: &mut CanvasEngine,
     font_cx: Option<&mut FontCx>,
     f: impl FnOnce(&mut CanvasEngine) -> R,
@@ -85,6 +85,8 @@ pub(crate) fn with_shared_fonts<R>(
     }
 
     let fonts = font_cx.map(|cx| {
+        // Canvas text can use them even if the app started without them.
+        cx.context.collection.load_system_fonts();
         engine.swap_font_context(&mut cx.context);
         &mut cx.context
     });
