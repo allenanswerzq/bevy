@@ -18,7 +18,7 @@ use bevy_ecs::{
     query::{With, Without},
     system::{In, Query, SystemParam},
 };
-use bevy_text::DEFAULT_REM_SIZE_PX;
+use bevy_text::{ComputedTextBlock, DEFAULT_REM_SIZE_PX};
 use bevy_ui::{
     layout_tree::ComputedLayout, ComputedNode, ComputedUiRenderTargetInfo, Display, GhostNode,
     Node, ScrollPosition, StickToEnd, Val,
@@ -58,13 +58,38 @@ struct Item {
     is_stop: bool,
 }
 
-/// A place in a list, which stays the same when other items get higher.
+/// A place in a list, which stays the same when items get higher.
 #[derive(Clone, Copy)]
 struct Place {
     /// An item, or the number of items for what comes after them.
     index: usize,
     /// How far below the top of the item it is. It is only negative above the list.
     distance: f32,
+    /// What is there, once the layout knows it. It is more exact than `distance`, because the item
+    /// itself can get higher too.
+    anchor: Option<Anchor>,
+}
+
+/// A line of text that the user looks at, or something else that has no text.
+#[derive(Clone, Copy)]
+struct Anchor {
+    node: Entity,
+    /// Where the line starts in the text of the node. When the text wraps in another way, the line
+    /// with the same character takes its place.
+    text_index: usize,
+    /// How far below the top of the line the place is, in physical pixels. It is negative in a gap
+    /// above the node.
+    distance: f32,
+}
+
+impl Place {
+    const fn new(index: usize, distance: f32) -> Self {
+        Self {
+            index,
+            distance,
+            anchor: None,
+        }
+    }
 }
 
 impl List {
@@ -76,10 +101,7 @@ impl List {
             shown: None,
             usual_height: DEFAULT_REM_SIZE_PX,
             least_height: DEFAULT_REM_SIZE_PX,
-            view_start: Place {
-                index: 0,
-                distance: 0.0,
-            },
+            view_start: Place::new(0, 0.0),
             scroll_position: 0.0,
         }
     }
@@ -93,10 +115,7 @@ impl List {
         let is_before = view_start.index < start || start == self.items.len();
         if !is_before && view_start.distance >= 0.0 {
             if view_start.index < start + removed {
-                *view_start = Place {
-                    index: start,
-                    distance: 0.0,
-                };
+                *view_start = Place::new(start, 0.0);
             } else {
                 view_start.index = view_start.index + added - removed;
             }
@@ -135,7 +154,7 @@ impl List {
             distance = (distance - self.height(index)).max(0.0);
             index += 1;
         }
-        Place { index, distance }
+        Place::new(index, distance)
     }
 
     /// Takes over a [`ScrollPosition`] that something else changed.
@@ -151,16 +170,15 @@ impl List {
     fn show_end(&mut self, view_height: f32) {
         let items = (0..self.items.len()).rev();
         let shown = self.count_until_full(items, view_height, Self::least_height);
-        self.view_start = Place {
-            index: self.items.len() - shown,
-            distance: 0.0,
-        };
+        self.view_start = Place::new(self.items.len() - shown, 0.0);
     }
 
     /// Returns the items in the visible part, and as many above and below it as fit into its height.
     /// These are ready before the user scrolls to them.
     fn items_near_view(&self, view_height: f32) -> Range<usize> {
-        let Place { index, distance } = self.view_start;
+        let Place {
+            index, distance, ..
+        } = self.view_start;
         let items_above = (0..index).rev();
         let above = self.count_until_full(items_above, view_height - distance, Self::height);
         // The visible part must not have an empty space, even if all of its items are low.
@@ -300,7 +318,9 @@ fn set_height(nodes: &mut Query<&mut Node>, spacer: Entity, height: f32) {
 pub(crate) struct Layouts<'w, 's> {
     nodes: Query<'w, 's, (&'static Node, &'static ComputedLayout), Without<GhostNode>>,
     ghosts: Query<'w, 's, &'static Children, With<GhostNode>>,
+    children: Query<'w, 's, &'static Children>,
     parents: Query<'w, 's, &'static ChildOf>,
+    texts: Query<'w, 's, &'static ComputedTextBlock>,
 }
 
 impl Layouts<'_, '_> {
@@ -358,6 +378,59 @@ impl Layouts<'_, '_> {
             .filter_map(|parent| Some(self.edges(parent)?.start))
             .sum()
     }
+
+    /// Returns what is `position` below the top of `ancestor`, or next below that.
+    fn anchor(&self, ancestor: Entity, position: f32) -> Option<Anchor> {
+        let (node, top) = self.innermost_node(ancestor, position)?;
+        let text = self.texts.get(node).ok();
+        let line = text.and_then(|text| {
+            let mut lines = text.buffer().lines();
+            lines.find(|line| top + line.metrics().block_max_coord - TOLERANCE > position)
+        });
+        let (text_index, line_top) = line.map_or((0, 0.0), |line| {
+            (line.text_range().start, line.metrics().block_min_coord)
+        });
+        Some(Anchor {
+            node,
+            text_index,
+            distance: position - top - line_top,
+        })
+    }
+
+    /// Returns the innermost node of the first ones that end below `position`, and its top. Both are
+    /// measured from the top of `parent`.
+    fn innermost_node(&self, parent: Entity, position: f32) -> Option<(Entity, f32)> {
+        let mut children = self.children.get(parent).ok()?.iter();
+        children.find_map(|&child| {
+            let edges = self.edges(child)?;
+            if edges.end - TOLERANCE <= position {
+                return None;
+            }
+            if self.ghosts.contains(child) {
+                // Its children are measured from the same parent.
+                return self.innermost_node(child, position);
+            }
+            let inner = self.innermost_node(child, position - edges.start);
+            Some(inner.map_or((child, edges.start), |(node, top)| {
+                (node, edges.start + top)
+            }))
+        })
+    }
+
+    /// Returns how far the place of `anchor` is below the top of `ancestor` now, or `None` if its
+    /// node is gone.
+    fn anchor_position(&self, anchor: Anchor, ancestor: Entity) -> Option<f32> {
+        let top = self.parent_top(anchor.node, ancestor) + self.edges(anchor.node)?.start;
+        let text = self.texts.get(anchor.node).ok();
+        let line = text.and_then(|text| {
+            let lines = text.buffer().lines();
+            lines
+                .take_while(|line| line.text_range().start <= anchor.text_index)
+                .last()
+        });
+        let line_top = line.map_or(0.0, |line| line.metrics().block_min_coord);
+        Some(top + line_top + anchor.distance)
+    }
 }
 
 /// Remembers how high the items with views are, and scrolls so that the visible part still starts at
@@ -407,25 +480,43 @@ pub(crate) fn measure_items(
         let Some(shown_top) = shown_top.or_else(|| Some(layouts.edges(before)?.end)) else {
             continue;
         };
-        let parent_top = layouts.parent_top(entity, scroll) - scroll_layout.border.top;
-        let shown_position = (parent_top + shown_top) / scale;
+        // The layout measures from the top of this border, and scroll positions from its bottom.
+        let border = scroll_layout.border.top;
+        let shown_position = (layouts.parent_top(entity, scroll) + shown_top - border) / scale;
         let list_position = shown_position - list.total_height(0..shown.start);
         let scroll_end = scroll_layout.scroll_height() / scale;
-        if stick_to_end.is_some_and(|stick_to_end| stick_to_end.is_at_end) {
+        let anchor = if stick_to_end.is_some_and(|stick_to_end| stick_to_end.is_at_end) {
             // The layout is about to scroll there.
             list.scroll_position = scroll_end;
+            None
         } else {
+            let anchored = list.view_start.anchor.and_then(|anchor| {
+                let position = layouts.anchor_position(anchor, scroll)?;
+                Some((anchor, (position - border) / scale))
+            });
+            let (anchor, anchor_position) = anchored.unzip();
             // What is above the list stays in its place by itself.
-            if list.view_start.distance >= 0.0 {
-                let new_position = list_position + list.position(list.view_start);
+            let is_in_list = list.view_start.distance >= 0.0;
+            let place_position = is_in_list.then(|| list_position + list.position(list.view_start));
+            if let Some(new_position) = anchor_position.or(place_position) {
                 let new_position = new_position.clamp(0.0, scroll_end);
                 if (new_position - position.y).abs() >= TOLERANCE {
                     position.y = new_position;
                 }
             }
             list.scroll_position = position.y;
-        }
-        list.view_start = list.place(list.scroll_position - list_position);
+            // It stays the same until somebody scrolls. If it was a new one each time, a text that
+            // wraps in one way and back again would end up in another place.
+            anchor.or_else(|| {
+                let anchor = layouts.anchor(scroll, position.y * scale + border)?;
+                // A spacer only stands in for views.
+                (anchor.node != before && anchor.node != after).then_some(anchor)
+            })
+        };
+        list.view_start = Place {
+            anchor,
+            ..list.place(list.scroll_position - list_position)
+        };
     }
 }
 
