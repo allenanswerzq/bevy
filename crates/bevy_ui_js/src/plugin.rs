@@ -80,7 +80,8 @@ pub enum UiJsSystems {
     ApplyItems,
 }
 
-/// Thread-safe inbox of the [`UiJsEvent`]s that each script gets on the next [`Update`].
+/// Thread-safe inbox of the [`UiJsEvent`]s that each script gets with the next
+/// [`send_ui_js_events`].
 #[derive(Resource, Clone, Default)]
 pub(crate) struct UiJsEventInbox(Arc<Mutex<Vec<(Entity, UiJsEvent)>>>);
 
@@ -241,7 +242,7 @@ impl Plugin for JsUiPlugin {
         app.init_resource::<ColorScheme>();
         app.init_resource::<UiJsEventInbox>();
         app.world_mut().init_non_send::<UiJsTrees>();
-        app.add_systems(Update, take_events.pipe(send_events).after(JsSystems));
+        app.add_systems(Update, send_ui_js_events.after(JsSystems));
         app.configure_sets(
             PostUpdate,
             (
@@ -279,12 +280,44 @@ impl Plugin for JsUiPlugin {
     }
 }
 
-fn take_events(inbox: Res<UiJsEventInbox>) -> Vec<(Entity, UiJsEvent)> {
-    let mut events = inbox
+/// Tells scripts what happened to their views since the last time, such as that a user pressed a
+/// button, and ends the views whose entity is gone.
+///
+/// [`JsUiPlugin`] does this in each [`Update`]. Code that tells scripts about removed entities has
+/// to call it first, so that nothing in a view reacts to the loss of its own entity.
+pub fn send_ui_js_events(world: &mut World) {
+    if let Err(err) = world.run_system_cached(take_events.pipe(send_events)) {
+        error!(target: "bevy_ui_js", error = %err, "cannot send UI events");
+    }
+}
+
+fn take_events(
+    mut commands: Commands,
+    inbox: Res<UiJsEventInbox>,
+    mut trees: NonSendMut<UiJsTrees>,
+) -> Vec<(Entity, UiJsEvent)> {
+    let mut inbox = inbox
         .0
         .lock()
         .unwrap_or_else(std::sync::PoisonError::into_inner);
-    core::mem::take(&mut *events)
+    let mut events = core::mem::take(&mut *inbox);
+    events.extend(end_views(&mut commands, &mut trees.roots));
+    events
+}
+
+/// Forgets the views whose entity is gone, and returns the events that end them in their scripts.
+fn end_views(
+    commands: &mut Commands,
+    roots: &mut HashMap<Entity, MountedTree>,
+) -> Vec<(Entity, UiJsEvent)> {
+    let mut events = Vec::new();
+    for (&root_entity, tree) in roots {
+        for (id, entity) in despawned(commands, &tree.mount_points) {
+            tree.remove_subtree(id);
+            events.push((root_entity, UiJsEvent::Unmount { entity }));
+        }
+    }
+    events
 }
 
 /// Runs what scripts do on each event. The entity next to it is the one of the script.
@@ -396,13 +429,12 @@ fn reconcile_ui_js_trees(
         }
     }
 
-    // A view ends together with the entity that it was mounted into.
-    for (&root_entity, tree) in &mut trees.roots {
-        for (id, entity) in despawned(commands, &tree.mount_points) {
-            tree.remove_subtree(id);
-            inbox.push(root_entity, UiJsEvent::Unmount { entity });
-        }
-        // Without this, the views after it would end up in the wrong place.
+    // What scripts did to the views of removed entities has no place anymore.
+    for (root_entity, event) in end_views(commands, &mut trees.roots) {
+        inbox.push(root_entity, event);
+    }
+    // Without this, the views after a removed one would end up in the wrong place.
+    for tree in trees.roots.values_mut() {
         for (id, _) in despawned(commands, &tree.embedded) {
             tree.remove_subtree(id);
         }
