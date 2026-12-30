@@ -143,7 +143,7 @@ impl JsRuntimes {
     }
 
     /// Runs all registered module-unload hooks for `entity`.
-    pub(crate) fn notify_unloaded(&self, world: &mut World, entity: Entity) {
+    fn notify_unloaded(&self, world: &mut World, entity: Entity) {
         for hook in &self.on_unload_hooks {
             hook(world, entity);
         }
@@ -166,11 +166,6 @@ impl JsRuntimes {
     #[must_use]
     pub fn len(&self) -> usize {
         self.modules.len()
-    }
-
-    /// Removes and drops the live [`JsRuntime`] for `entity`, if present.
-    pub fn remove(&mut self, entity: Entity) -> bool {
-        self.modules.remove(&entity).is_some()
     }
 
     /// Calls `unload()` (if exported) and drops the live [`JsRuntime`] for
@@ -207,6 +202,33 @@ impl JsRuntimes {
     /// `entity`, and runs registered unload hooks.
     pub fn unload_in_world(&mut self, world: &mut World, entity: Entity) -> bool {
         self.processed_ticks.remove(&entity);
+        self.unload_runtime(world, entity)
+    }
+
+    /// Unloads every loaded module inside the active world scope and runs
+    /// registered unload hooks for each module.
+    pub fn unload_all_in_world(&mut self, world: &mut World) {
+        self.processed_ticks.clear();
+        let entities: Vec<Entity> = self.modules.keys().copied().collect();
+        for entity in entities {
+            self.unload_runtime(world, entity);
+        }
+    }
+
+    /// Unloads the script of `entity` because it failed with `error`, and keeps that in
+    /// [`JsModuleError`]. The script only loads again once its [`JsModule`] changes.
+    pub fn fail_in_world(&mut self, world: &mut World, entity: Entity, error: JsError) {
+        let Some(runtime) = self.get(entity) else {
+            return;
+        };
+        error!(target: "bevy_js", module = %runtime.name(), error = %error, "script failed");
+        self.unload_runtime(world, entity);
+        if let Ok(mut entity_mut) = world.get_entity_mut(entity) {
+            entity_mut.insert(JsModuleError(error));
+        }
+    }
+
+    fn unload_runtime(&mut self, world: &mut World, entity: Entity) -> bool {
         let Some(loaded) = self.modules.remove(&entity) else {
             return false;
         };
@@ -214,18 +236,6 @@ impl JsRuntimes {
         drop(loaded);
         self.notify_unloaded(world, entity);
         true
-    }
-
-    /// Unloads every loaded module inside the active world scope and runs
-    /// registered unload hooks for each module.
-    pub fn unload_all_in_world(&mut self, world: &mut World) {
-        self.processed_ticks.clear();
-        let entries: Vec<(Entity, LoadedModule)> = self.modules.drain().collect();
-        for (entity, loaded) in entries {
-            self.run_in_world(world, entity, || self.run_unload_callbacks(&loaded));
-            drop(loaded);
-            self.notify_unloaded(world, entity);
-        }
     }
 
     /// Unloads any existing runtime for `entity`, loads `module` inside the
@@ -441,13 +451,7 @@ fn step_modules(world: &mut World, state: &mut SystemState<StepModulesState<'_, 
                     .call_export::<_, ()>("update", (delta_secs,))
             });
             if let Err(err) = result {
-                let name = runtimes.modules[&entity].runtime.name();
-                error!(target: "bevy_js", module = %name, error = %err, "update failed");
-                runtimes.modules.remove(&entity);
-                runtimes.notify_unloaded(world, entity);
-                if let Ok(mut entity_mut) = world.get_entity_mut(entity) {
-                    entity_mut.insert(JsModuleError(err));
-                }
+                runtimes.fail_in_world(world, entity, err);
             }
         }
     });

@@ -19,6 +19,8 @@ declare module "bevy/ui" {
   export function batch<T>(fn: () => T): T;
   export function untrack<T>(fn: () => T): T;
   export function onCleanup(fn: () => void): void;
+  /** Runs `fn`. The effects, memos and cleanups that it starts end when `dispose` is called. */
+  export function createRoot<T>(fn: (dispose: () => void) => T): T;
   /**
    * Shows a view in the entity of this script, or in `entity`, such as `"42v1"`. It replaces the
    * view that this script has there, and ends when the entity is despawned.

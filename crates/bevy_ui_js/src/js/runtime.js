@@ -15,14 +15,19 @@
     return owner;
   }
 
-  function disposeOwner(owner) {
-    if (!owner) return;
+  /** Ends everything that `owner` started. It can start something new after that. */
+  function resetOwner(owner) {
     for (const child of Array.from(owner.children)) disposeOwner(child);
-    owner.children.clear();
     const cleanups = owner.cleanups.splice(0);
     for (let i = cleanups.length - 1; i >= 0; i--) {
-      try { cleanups[i](); } catch {}
+      // The others still have to run if one fails.
+      try { cleanups[i](); } catch (error) { console.error("cleanup failed:", error); }
     }
+  }
+
+  function disposeOwner(owner) {
+    if (!owner) return;
+    resetOwner(owner);
     if (owner.parent) owner.parent.children.delete(owner);
   }
 
@@ -40,6 +45,12 @@
     const prev = currentObserver;
     currentObserver = null;
     try { return fn(); } finally { currentObserver = prev; }
+  }
+
+  /** Runs `fn` with a function that ends all effects, memos and cleanups that `fn` starts. */
+  function createRoot(fn) {
+    const owner = createOwner(null);
+    return runWithOwner(owner, () => untrack(() => fn(() => disposeOwner(owner))));
   }
 
   function linkDep(source) {
@@ -127,11 +138,7 @@
       deps: new Map(),
       run() {
         clearDeps(eff);
-        for (const child of Array.from(owner.children)) disposeOwner(child);
-        const cleanups = owner.cleanups.splice(0);
-        for (let i = cleanups.length - 1; i >= 0; i--) {
-          try { cleanups[i](); } catch {}
-        }
+        resetOwner(owner);
         const prevObs = currentObserver;
         currentObserver = eff;
         try { runWithOwner(owner, fn); } finally { currentObserver = prevObs; }
@@ -166,11 +173,7 @@
           return;
         }
         clearDeps(node);
-        for (const child of Array.from(owner.children)) disposeOwner(child);
-        const cleanups = owner.cleanups.splice(0);
-        for (let i = cleanups.length - 1; i >= 0; i--) {
-          try { cleanups[i](); } catch {}
-        }
+        resetOwner(owner);
         const prevObs = currentObserver;
         currentObserver = node;
         let next;
@@ -833,7 +836,7 @@
   }
 
   const api = {
-    signal, memo, effect, batch, untrack, onCleanup, mount,
+    signal, memo, effect, batch, untrack, onCleanup, createRoot, mount,
     jsx, jsxs: jsx, Fragment,
     View, Text, Embed, Scroll, Button, Input, TextArea, Checkbox, Slider, SliderThumb, Show, For,
     List,

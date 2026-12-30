@@ -27,7 +27,7 @@ const UI_RUNTIME_JS: &str = include_str!("js/runtime.js");
 const MODULE_BEVY_UI: &str = r#"
 const api = globalThis[Symbol.for("bevy.ui.api")];
 export const {
-  signal, memo, effect, batch, untrack, onCleanup, mount,
+  signal, memo, effect, batch, untrack, onCleanup, createRoot, mount,
   View, Text, Embed, Scroll, Button, Input, TextArea, Checkbox, Slider, SliderThumb, Show, For,
   List, Fragment,
 } = api;

@@ -29,12 +29,11 @@ use bevy_time::Time;
 use bevy_window::{CursorMoved, PrimaryWindow, Window};
 use rquickjs::{Ctx, Exception, Function, Object, Persistent, TypedArray};
 use serde_json::json;
-use tracing::error;
 use wgpu_types::TextureFormat;
 
 use crate::{
     import_map::join_within_root,
-    plugin::{JsAppExt, JsModuleError, JsRuntimes, JsSystems},
+    plugin::{JsAppExt, JsRuntimes, JsSystems},
     runtime::{JsExtension, JsExtensionData, JsResult, JsRuntime},
 };
 
@@ -403,14 +402,7 @@ fn step_web_runtimes(world: &mut World, state: &mut SystemState<WebStepState<'_,
                 JsWebExtension::tick(runtime, width, height, scale, now_ms).err()
             });
             if let Some(err) = failure {
-                if let Some(runtime) = runtimes.get(entity) {
-                    error!(target: "bevy_js", module = %runtime.name(), error = %err, "web tick failed");
-                }
-                runtimes.remove(entity);
-                runtimes.notify_unloaded(world, entity);
-                if let Ok(mut entity_mut) = world.get_entity_mut(entity) {
-                    entity_mut.insert(JsModuleError(err));
-                }
+                runtimes.fail_in_world(world, entity, err);
             }
         }
     });
