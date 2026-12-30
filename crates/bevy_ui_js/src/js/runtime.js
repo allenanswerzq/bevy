@@ -806,7 +806,7 @@
 
   function mount(rootFn, entity = null) {
     unmount(entity);
-    const owner = createOwner(null);
+    const owner = createOwner(currentOwner);
     mountOwners.set(entity, owner);
     runWithOwner(owner, () => {
       const tree = typeof rootFn === "function" ? rootFn() : rootFn;

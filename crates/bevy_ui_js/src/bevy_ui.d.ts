@@ -23,7 +23,8 @@ declare module "bevy/ui" {
   export function createRoot<T>(fn: (dispose: () => void) => T): T;
   /**
    * Shows a view in the entity of this script, or in `entity`, such as `"42v1"`. It replaces the
-   * view that this script has there, and ends when the entity is despawned.
+   * view that this script has there. It ends when the entity is despawned, or together with the
+   * plugin or view that calls this.
    */
   export function mount(root: () => UiElement, entity?: string): void;
 
