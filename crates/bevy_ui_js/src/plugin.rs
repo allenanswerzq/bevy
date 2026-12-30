@@ -62,7 +62,8 @@ use crate::{
 pub struct UiJsRoot;
 
 /// System set in [`PostUpdate`] where [`JsUiPlugin`] reconciles queued
-/// [`UiJsOp`] batches onto Bevy UI entities, before they are laid out.
+/// [`UiJsOp`] batches onto Bevy UI entities, before they are laid out and put
+/// in the order in which they are drawn.
 #[derive(SystemSet, Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct UiJsSystems;
 
@@ -233,7 +234,8 @@ impl Plugin for JsUiPlugin {
             (
                 reconcile_ui_js_trees
                     .in_set(UiJsSystems)
-                    .before(UiSystems::Prepare),
+                    .before(UiSystems::Prepare)
+                    .before(UiSystems::Stack),
                 fit_text_areas
                     .in_set(UiSystems::Content)
                     .before(update_editable_text_content_size)
