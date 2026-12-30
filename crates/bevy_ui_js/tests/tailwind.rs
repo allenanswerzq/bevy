@@ -6,7 +6,9 @@ use bevy_ui_js::{
 };
 
 fn parse(classes: &str) -> UiJsStyle {
-    parse_tailwind_classes(classes, &ResolvedTheme::default())
+    parse_tailwind_classes(classes, &ResolvedTheme::default(), |class| {
+        panic!("unknown class `{class}`")
+    })
 }
 
 #[test]

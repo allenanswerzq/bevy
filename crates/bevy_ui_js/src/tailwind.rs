@@ -19,25 +19,35 @@ use crate::{
 /// Tokens such as `dark:text-white` only count on a dark screen. As in Tailwind, they go on top of
 /// all others, wherever they are in `classes`.
 ///
-/// Unknown tokens are silently skipped so benign Tailwind utilities never crash
-/// a UI tree.
+/// Skips tokens that it does not know, and calls `on_unknown` with each of them.
 #[must_use]
-pub fn parse_tailwind_classes(classes: &str, theme: &ResolvedTheme) -> UiJsStyle {
+pub fn parse_tailwind_classes(
+    classes: &str,
+    theme: &ResolvedTheme,
+    mut on_unknown: impl FnMut(&str),
+) -> UiJsStyle {
+    const DARK: &str = "dark:";
+
     let mut style = UiJsStyle::default();
     for token in classes.split_whitespace() {
-        apply_token(&mut style, token, theme);
+        if !token.starts_with(DARK) && !apply_token(&mut style, token, theme) {
+            on_unknown(token);
+        }
     }
     if theme.color_scheme() == ColorScheme::Dark {
         for token in classes.split_whitespace() {
-            if let Some(token) = token.strip_prefix("dark:") {
-                apply_token(&mut style, token, theme);
+            if let Some(utility) = token.strip_prefix(DARK)
+                && !apply_token(&mut style, utility, theme)
+            {
+                on_unknown(token);
             }
         }
     }
     style
 }
 
-fn apply_token(style: &mut UiJsStyle, token: &str, theme: &ResolvedTheme) {
+/// Returns `false` if it does not know `token`.
+fn apply_token(style: &mut UiJsStyle, token: &str, theme: &ResolvedTheme) -> bool {
     match token {
         // Display & positioning
         "hidden" => {
@@ -170,76 +180,74 @@ fn apply_token(style: &mut UiJsStyle, token: &str, theme: &ResolvedTheme) {
         "font-extrabold" => style.font_weight = Some(800),
         "font-black" => style.font_weight = Some(900),
 
-        _ => apply_prefixed(style, token, theme),
+        _ => return apply_prefixed(style, token, theme),
     }
+    true
 }
 
-fn apply_prefixed(style: &mut UiJsStyle, token: &str, theme: &ResolvedTheme) {
+fn apply_prefixed(style: &mut UiJsStyle, token: &str, theme: &ResolvedTheme) -> bool {
     let (negative, base) = match token.strip_prefix('-') {
         Some(rest) => (true, rest),
         None => (false, token),
     };
 
-    if !negative && let Some(rest) = base.strip_prefix("gap-x-") {
-        if let Some(len) = parse_spacing(rest) {
-            style.column_gap = Some(len);
-        }
-    } else if !negative && let Some(rest) = base.strip_prefix("gap-y-") {
-        if let Some(len) = parse_spacing(rest) {
-            style.row_gap = Some(len);
-        }
-    } else if !negative && let Some(rest) = base.strip_prefix("gap-") {
-        if let Some(len) = parse_spacing(rest) {
-            style.gap = Some(len);
-        }
-    } else if !negative && let Some(rest) = base.strip_prefix("grid-cols-") {
-        if let Ok(cols) = rest.parse::<u16>()
-            && cols > 0
-        {
-            style.grid_columns = Some(cols);
-        }
-    } else if let Some(rest) = base.strip_prefix("z-") {
-        if let Some(z) = parse_z_index(rest, negative) {
-            style.z_index = Some(z);
-        }
+    if let Some(rest) = base.strip_prefix("z-") {
+        set(&mut style.z_index, parse_z_index(rest, negative))
     } else if apply_inset(&mut style.inset, base, negative)
-        || (!negative && apply_edges(&mut style.padding, base, "p", false))
         || apply_edges(&mut style.margin, base, "m", negative)
     {
-    } else if !negative && let Some(rest) = base.strip_prefix("size-") {
-        if let Some(len) = parse_size(rest) {
-            style.width = Some(len);
-            style.height = Some(len);
-        }
-    } else if !negative && let Some(rest) = base.strip_prefix("w-") {
-        style.width = parse_size(rest).or(style.width);
-    } else if !negative && let Some(rest) = base.strip_prefix("h-") {
-        style.height = parse_size(rest).or(style.height);
-    } else if !negative && let Some(rest) = base.strip_prefix("min-w-") {
-        style.min_width = parse_size(rest).or(style.min_width);
-    } else if !negative && let Some(rest) = base.strip_prefix("min-h-") {
-        style.min_height = parse_size(rest).or(style.min_height);
-    } else if !negative && let Some(rest) = base.strip_prefix("max-w-") {
-        style.max_width = parse_size(rest).or(style.max_width);
-    } else if !negative && let Some(rest) = base.strip_prefix("max-h-") {
-        style.max_height = parse_size(rest).or(style.max_height);
-    } else if !negative && let Some(rest) = base.strip_prefix("bg-") {
-        style.background_color = parse_color(rest, theme).or(style.background_color);
-    } else if !negative && apply_border_width(&mut style.border_width, base) {
-    } else if !negative && let Some(rest) = base.strip_prefix("border-") {
-        style.border_color = parse_color(rest, theme).or(style.border_color);
-    } else if !negative && let Some(rest) = base.strip_prefix("text-") {
-        if let Some(px) = parse_arbitrary_px(rest) {
-            style.font_size = Some(px);
-        } else if let Some(rgba) = parse_color(rest, theme) {
-            style.color = Some(rgba);
-        }
-    } else if !negative
-        && let Some(rest) = base.strip_prefix("rounded-")
-        && let Some(px) = parse_arbitrary_px(rest)
+        true
+    } else if negative {
+        false
+    } else if apply_edges(&mut style.padding, base, "p", false)
+        || apply_border_width(&mut style.border_width, base)
     {
-        style.border_radius = Some(px);
+        true
+    } else if let Some(rest) = base.strip_prefix("gap-x-") {
+        set(&mut style.column_gap, parse_spacing(rest))
+    } else if let Some(rest) = base.strip_prefix("gap-y-") {
+        set(&mut style.row_gap, parse_spacing(rest))
+    } else if let Some(rest) = base.strip_prefix("gap-") {
+        set(&mut style.gap, parse_spacing(rest))
+    } else if let Some(rest) = base.strip_prefix("grid-cols-") {
+        let columns = rest.parse().ok().filter(|&columns| columns > 0);
+        set(&mut style.grid_columns, columns)
+    } else if let Some(rest) = base.strip_prefix("size-") {
+        let size = parse_size(rest);
+        set(&mut style.width, size) && set(&mut style.height, size)
+    } else if let Some(rest) = base.strip_prefix("w-") {
+        set(&mut style.width, parse_size(rest))
+    } else if let Some(rest) = base.strip_prefix("h-") {
+        set(&mut style.height, parse_size(rest))
+    } else if let Some(rest) = base.strip_prefix("min-w-") {
+        set(&mut style.min_width, parse_size(rest))
+    } else if let Some(rest) = base.strip_prefix("min-h-") {
+        set(&mut style.min_height, parse_size(rest))
+    } else if let Some(rest) = base.strip_prefix("max-w-") {
+        set(&mut style.max_width, parse_size(rest))
+    } else if let Some(rest) = base.strip_prefix("max-h-") {
+        set(&mut style.max_height, parse_size(rest))
+    } else if let Some(rest) = base.strip_prefix("bg-") {
+        set(&mut style.background_color, parse_color(rest, theme))
+    } else if let Some(rest) = base.strip_prefix("border-") {
+        set(&mut style.border_color, parse_color(rest, theme))
+    } else if let Some(rest) = base.strip_prefix("text-") {
+        set(&mut style.font_size, parse_arbitrary_px(rest))
+            || set(&mut style.color, parse_color(rest, theme))
+    } else if let Some(rest) = base.strip_prefix("rounded-") {
+        set(&mut style.border_radius, parse_arbitrary_px(rest))
+    } else {
+        false
     }
+}
+
+/// Changes `field` to `value` if there is one, and returns whether there is.
+fn set<T>(field: &mut Option<T>, value: Option<T>) -> bool {
+    let has_value = value.is_some();
+    if has_value {
+        *field = value;
+    }
+    has_value
 }
 
 fn negate_length(len: UiJsLength) -> UiJsLength {

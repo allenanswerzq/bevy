@@ -113,7 +113,7 @@ declare module "bevy/ui" {
     /**
      * Tailwind classes. Colors can have a name from the resource `Theme`, such as in
      * `"text-primary"`. Those that start with `dark:` only count on a dark screen, such as in
-     * `"text-zinc-900 dark:text-zinc-100"`.
+     * `"text-zinc-900 dark:text-zinc-100"`. The log has a warning about each unknown class.
      */
     className?: MaybeReactive<string>;
     style?: MaybeReactive<UiStyle>;

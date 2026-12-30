@@ -21,7 +21,10 @@ use bevy_ecs::{
 };
 use bevy_input_focus::AutoFocus;
 use bevy_js::{JsAppExt, JsImportMap, JsModule, JsRuntimes, JsSystems};
-use bevy_platform::{collections::HashMap, sync::Mutex};
+use bevy_platform::{
+    collections::{HashMap, HashSet},
+    sync::Mutex,
+};
 use bevy_text::{
     EditableText, FontCx, FontSize, FontStyle, FontWeight, Justify, LineBreak, Placeholder,
     TextColor, TextEdit, TextFont, TextLayout, TextSpan,
@@ -39,7 +42,7 @@ use bevy_ui_widgets::{
     ScrollAreaPlugin, Slider, SliderPlugin, SliderRange, SliderStep, SliderThumb, SliderValue,
     ValueChange,
 };
-use tracing::error;
+use tracing::{error, warn};
 
 use crate::{
     extension::UiJsExtension,
@@ -100,6 +103,8 @@ struct MountedTree {
     children: HashMap<UiJsNodeId, Vec<UiJsNodeId>>,
     /// Current parent node ID for each attached child node.
     parents: HashMap<UiJsNodeId, UiJsNodeId>,
+    /// Classes without a meaning, each of which was warned about.
+    unknown_classes: HashSet<String>,
 }
 
 impl MountedTree {
@@ -505,8 +510,8 @@ fn apply_ui_op(
         }
         UiJsOp::SetClass { id, class_name } => {
             if let Some(node) = tree.nodes.get_mut(&id) {
-                node.class_style = parse_tailwind_classes(&class_name, theme);
                 node.class_name = class_name;
+                apply_classes(theme, node, &mut tree.unknown_classes);
                 apply_style(commands, theme, tree, id);
             }
         }
@@ -757,12 +762,27 @@ fn scroll_to_end(mut view: EntityWorldMut) {
 /// Gives all nodes of `tree` the style that they have with `theme`.
 fn apply_theme(commands: &mut Commands, theme: &ResolvedTheme, tree: &mut MountedTree) {
     for node in tree.nodes.values_mut() {
-        node.class_style = parse_tailwind_classes(&node.class_name, theme);
+        apply_classes(theme, node, &mut tree.unknown_classes);
     }
     let ids: Vec<UiJsNodeId> = tree.nodes.keys().copied().collect();
     for id in ids {
         apply_style(commands, theme, tree, id);
     }
+}
+
+/// Finds out what style the classes of `node` stand for. Warns once about each class without a
+/// meaning, such as one with a typo.
+fn apply_classes(
+    theme: &ResolvedTheme,
+    node: &mut MountedNode,
+    unknown_classes: &mut HashSet<String>,
+) {
+    node.class_style = parse_tailwind_classes(&node.class_name, theme, |class| {
+        if !unknown_classes.contains(class) {
+            warn!(target: "bevy_ui_js", class, "a view has an unknown class");
+            unknown_classes.insert(class.into());
+        }
+    });
 }
 
 fn apply_style(
