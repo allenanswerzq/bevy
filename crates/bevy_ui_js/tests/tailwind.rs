@@ -1,13 +1,17 @@
 //! Unit tests for `UiJsStyle` merging and Tailwind utility parsing.
 
 use bevy_ui_js::{
-    parse_tailwind_classes, UiJsAlign, UiJsDisplay, UiJsFlexDirection, UiJsJustify, UiJsLength,
-    UiJsOverflow, UiJsPosition, UiJsStyle, UiJsTextAlign,
+    parse_tailwind_classes, ResolvedTheme, UiJsAlign, UiJsDisplay, UiJsFlexDirection, UiJsJustify,
+    UiJsLength, UiJsOverflow, UiJsPosition, UiJsStyle, UiJsTextAlign,
 };
+
+fn parse(classes: &str) -> UiJsStyle {
+    parse_tailwind_classes(classes, &ResolvedTheme::default())
+}
 
 #[test]
 fn parses_core_tailwind_layout_spacing_colors_and_typography() {
-    let style = parse_tailwind_classes(
+    let style = parse(
         "flex flex-col items-center justify-between gap-4 px-6 py-3 w-full max-w-[480px] bg-slate-900/80 border border-slate-700 rounded-xl text-2xl font-bold text-white",
     );
 
@@ -30,7 +34,7 @@ fn parses_core_tailwind_layout_spacing_colors_and_typography() {
 
 #[test]
 fn inline_style_overrides_tailwind_base_cleanly() {
-    let mut base = parse_tailwind_classes("p-4 bg-slate-900 rounded-lg");
+    let mut base = parse("p-4 bg-slate-900 rounded-lg");
     let inline = UiJsStyle {
         border_radius: Some(20.0),
         background_color: Some([1.0, 0.0, 0.0, 1.0]),
@@ -45,7 +49,7 @@ fn inline_style_overrides_tailwind_base_cleanly() {
 
 #[test]
 fn parses_grid_positioning_overflow_per_side_borders_and_negative_spacing() {
-    let style = parse_tailwind_classes(
+    let style = parse(
         "grid grid-cols-3 gap-x-4 gap-y-2 relative -top-2 left-1/2 z-20 overflow-x-scroll overflow-y-hidden self-end size-8 -mx-3 border-t-2 border-b border-indigo-600 text-center font-extrabold",
     );
 
@@ -74,8 +78,7 @@ fn parses_grid_positioning_overflow_per_side_borders_and_negative_spacing() {
 
 #[test]
 fn parses_arbitrary_units_fractions_short_hex_and_full_palette() {
-    let style =
-        parse_tailwind_classes("w-2/5 p-[1.5rem] bg-[#f0a8] border-[#0f0] text-zinc-300 -z-10");
+    let style = parse("w-2/5 p-[1.5rem] bg-[#f0a8] border-[#0f0] text-zinc-300 -z-10");
 
     assert_eq!(style.width, Some(UiJsLength::Percent(40.0)));
     assert_eq!(style.padding.top, Some(UiJsLength::Px(24.0)));
@@ -99,7 +102,7 @@ fn parses_arbitrary_units_fractions_short_hex_and_full_palette() {
         "bg-teal-200",
     ] {
         assert!(
-            parse_tailwind_classes(cls).background_color.is_some(),
+            parse(cls).background_color.is_some(),
             "expected palette color for `{cls}`"
         );
     }
@@ -107,11 +110,11 @@ fn parses_arbitrary_units_fractions_short_hex_and_full_palette() {
 
 #[test]
 fn display_and_hidden_follow_last_wins_override_semantics() {
-    let visible = parse_tailwind_classes("hidden flex");
+    let visible = parse("hidden flex");
     assert_eq!(visible.hidden, Some(false));
     assert_eq!(visible.display, Some(UiJsDisplay::Flex));
 
-    let mut hidden = parse_tailwind_classes("flex hidden");
+    let mut hidden = parse("flex hidden");
     assert_eq!(hidden.hidden, Some(true));
     assert_eq!(hidden.display, Some(UiJsDisplay::None));
 

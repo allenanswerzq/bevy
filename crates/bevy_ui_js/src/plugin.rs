@@ -7,6 +7,7 @@ use alloc::{string::String, sync::Arc, vec::Vec};
 use bevy_app::{App, Plugin, PostUpdate, Update};
 use bevy_color::Color;
 use bevy_ecs::{
+    change_detection::{DetectChanges, Tick},
     component::Component,
     entity::Entity,
     hierarchy::ChildOf,
@@ -46,11 +47,12 @@ use crate::{
     list::{measure_items, request_items, scroll_to_stop, List},
     ops::{UiJsEvent, UiJsNodeId, UiJsOp, UiJsTag},
     style::{
-        ColorScheme, UiJsAlign, UiJsDisplay, UiJsEdges, UiJsFlexDirection, UiJsFontStyle,
-        UiJsJustify, UiJsLength, UiJsOverflow, UiJsPosition, UiJsStyle, UiJsTextAlign,
-        UiJsWhiteSpace, UiJsWordBreak,
+        UiJsAlign, UiJsDisplay, UiJsEdges, UiJsFlexDirection, UiJsFontStyle, UiJsJustify,
+        UiJsLength, UiJsOverflow, UiJsPosition, UiJsStyle, UiJsTextAlign, UiJsWhiteSpace,
+        UiJsWordBreak,
     },
-    tailwind::{parse_dark_tailwind_classes, parse_tailwind_classes},
+    tailwind::parse_tailwind_classes,
+    theme::{ColorScheme, ResolvedTheme, Theme},
 };
 
 /// Marks a Bevy UI entity carrying a [`JsModule`] that has mounted a
@@ -98,8 +100,6 @@ struct MountedTree {
     children: HashMap<UiJsNodeId, Vec<UiJsNodeId>>,
     /// Current parent node ID for each attached child node.
     parents: HashMap<UiJsNodeId, UiJsNodeId>,
-    /// The color scheme that the nodes have their style for.
-    color_scheme: ColorScheme,
 }
 
 impl MountedTree {
@@ -171,9 +171,9 @@ struct AppliedStyleComponents {
 struct MountedNode {
     entity: Entity,
     tag: UiJsTag,
+    class_name: String,
+    /// The style that `class_name` stands for with the current theme.
     class_style: UiJsStyle,
-    /// What goes on top of `class_style` on a dark screen.
-    dark_class_style: UiJsStyle,
     inline_style: UiJsStyle,
     /// What its text looks like, including what it takes over from the text around it.
     text_look: TextLook,
@@ -181,11 +181,8 @@ struct MountedNode {
 }
 
 impl MountedNode {
-    fn style(&self, color_scheme: ColorScheme) -> UiJsStyle {
+    fn style(&self) -> UiJsStyle {
         let mut style = self.class_style.clone();
-        if color_scheme == ColorScheme::Dark {
-            style.merge(&self.dark_class_style);
-        }
         style.merge(&self.inline_style);
         style
     }
@@ -203,6 +200,10 @@ struct TextLook {
 #[derive(Default)]
 struct UiJsTrees {
     roots: HashMap<Entity, MountedTree>,
+    /// The theme that all nodes have their style from.
+    theme: ResolvedTheme,
+    /// When the [`Theme`] behind it changed, or `None` if there is no [`Theme`].
+    theme_change: Option<Tick>,
 }
 
 /// Bevy plugin mounting TSX [`JsModule`]s attached to [`UiJsRoot`] entities
@@ -313,7 +314,6 @@ struct UiJsTreeEditor<'w, 's> {
     runtimes: NonSend<'w, JsRuntimes>,
     trees: NonSendMut<'w, UiJsTrees>,
     inbox: Res<'w, UiJsEventInbox>,
-    color_scheme: Res<'w, ColorScheme>,
     modules: Query<'w, 's, Entity, With<JsModule>>,
 }
 
@@ -321,6 +321,7 @@ impl UiJsTreeEditor<'_, '_> {
     /// Applies all queued [`UiJsOp`]s, and then despawns what they and `removed` took out of the
     /// views. Until then, other scripts can still change their views in it.
     fn apply_ops(&mut self, mut removed: Vec<Entity>) {
+        let UiJsTrees { roots, theme, .. } = &mut *self.trees;
         for root_entity in &self.modules {
             let Some(runtime) = self.runtimes.get(root_entity) else {
                 continue;
@@ -329,18 +330,12 @@ impl UiJsTreeEditor<'_, '_> {
             if ops.is_empty() {
                 continue;
             }
-            let tree = self
-                .trees
-                .roots
-                .entry(root_entity)
-                .or_insert_with(|| MountedTree {
-                    color_scheme: *self.color_scheme,
-                    ..MountedTree::default()
-                });
+            let tree = roots.entry(root_entity).or_default();
             for op in ops {
                 apply_ui_op(
                     &mut self.commands,
                     root_entity,
+                    theme,
                     tree,
                     &mut removed,
                     &self.inbox,
@@ -363,6 +358,8 @@ fn apply_item_ops(mut editor: UiJsTreeEditor) {
 
 fn reconcile_ui_js_trees(
     mut editor: UiJsTreeEditor,
+    theme: Option<Res<Theme>>,
+    color_scheme: Res<ColorScheme>,
     mut removed_modules: RemovedComponents<JsModule>,
     reloaded: Query<Entity, Changed<JsModule>>,
 ) {
@@ -371,7 +368,6 @@ fn reconcile_ui_js_trees(
         runtimes,
         trees,
         inbox,
-        color_scheme,
         ..
     } = &mut editor;
     let mut removed: Vec<Entity> = Vec::new();
@@ -407,9 +403,13 @@ fn reconcile_ui_js_trees(
         }
     }
 
-    for tree in trees.roots.values_mut() {
-        if tree.color_scheme != **color_scheme {
-            apply_color_scheme(commands, tree, **color_scheme);
+    let theme_change = theme.as_ref().map(DetectChanges::last_changed);
+    if trees.theme_change != theme_change || trees.theme.color_scheme() != *color_scheme {
+        trees.theme_change = theme_change;
+        trees.theme = ResolvedTheme::new(theme.as_deref(), *color_scheme);
+        let UiJsTrees { roots, theme, .. } = &mut **trees;
+        for tree in roots.values_mut() {
+            apply_theme(commands, theme, tree);
         }
     }
 
@@ -430,6 +430,7 @@ fn despawned(
 fn apply_ui_op(
     commands: &mut Commands,
     root_entity: Entity,
+    theme: &ResolvedTheme,
     tree: &mut MountedTree,
     removed: &mut Vec<Entity>,
     inbox: &UiJsEventInbox,
@@ -465,14 +466,14 @@ fn apply_ui_op(
                 MountedNode {
                     entity,
                     tag,
+                    class_name: String::new(),
                     class_style: UiJsStyle::default(),
-                    dark_class_style: UiJsStyle::default(),
                     inline_style: UiJsStyle::default(),
                     text_look: TextLook::default(),
                     applied: AppliedStyleComponents::default(),
                 },
             );
-            apply_text_look(commands, tree, id);
+            apply_text_look(commands, theme, tree, id);
         }
         UiJsOp::RemoveNode { id } => {
             if let Some(entity) = tree.remove_subtree(id)
@@ -483,14 +484,14 @@ fn apply_ui_op(
             }
         }
         UiJsOp::AppendChild { parent, child } => {
-            attach_node(commands, tree, removed, parent, child, None);
+            attach_node(commands, theme, tree, removed, parent, child, None);
         }
         UiJsOp::InsertBefore {
             parent,
             child,
             before,
         } => {
-            attach_node(commands, tree, removed, parent, child, Some(before));
+            attach_node(commands, theme, tree, removed, parent, child, Some(before));
         }
         UiJsOp::SetText { id, text } => {
             if let Some(node) = tree.nodes.get(&id) {
@@ -504,15 +505,15 @@ fn apply_ui_op(
         }
         UiJsOp::SetClass { id, class_name } => {
             if let Some(node) = tree.nodes.get_mut(&id) {
-                node.class_style = parse_tailwind_classes(&class_name);
-                node.dark_class_style = parse_dark_tailwind_classes(&class_name);
-                apply_style(commands, tree, id);
+                node.class_style = parse_tailwind_classes(&class_name, theme);
+                node.class_name = class_name;
+                apply_style(commands, theme, tree, id);
             }
         }
         UiJsOp::SetStyle { id, style } => {
             if let Some(node) = tree.nodes.get_mut(&id) {
                 node.inline_style = *style;
-                apply_style(commands, tree, id);
+                apply_style(commands, theme, tree, id);
             }
         }
         UiJsOp::SetDisabled { id, disabled } => {
@@ -625,6 +626,7 @@ fn apply_ui_op(
 /// view of its own.
 fn attach_node(
     commands: &mut Commands,
+    theme: &ResolvedTheme,
     tree: &mut MountedTree,
     removed: &mut Vec<Entity>,
     parent: UiJsNodeId,
@@ -640,7 +642,7 @@ fn attach_node(
             .entity(parent_entity)
             .insert_child(index, child_entity);
         if tree.is_text_span(child) {
-            apply_text_look(commands, tree, child);
+            apply_text_look(commands, theme, tree, child);
         }
     } else {
         tree.remove_subtree(child);
@@ -752,30 +754,42 @@ fn scroll_to_end(mut view: EntityWorldMut) {
     }
 }
 
-/// Gives all nodes of `tree` the style that they have in `color_scheme`.
-fn apply_color_scheme(commands: &mut Commands, tree: &mut MountedTree, color_scheme: ColorScheme) {
-    tree.color_scheme = color_scheme;
-    let nodes: Vec<UiJsNodeId> = tree.nodes.keys().copied().collect();
-    for id in nodes {
-        apply_style(commands, tree, id);
+/// Gives all nodes of `tree` the style that they have with `theme`.
+fn apply_theme(commands: &mut Commands, theme: &ResolvedTheme, tree: &mut MountedTree) {
+    for node in tree.nodes.values_mut() {
+        node.class_style = parse_tailwind_classes(&node.class_name, theme);
+    }
+    let ids: Vec<UiJsNodeId> = tree.nodes.keys().copied().collect();
+    for id in ids {
+        apply_style(commands, theme, tree, id);
     }
 }
 
-fn apply_style(commands: &mut Commands, tree: &mut MountedTree, id: UiJsNodeId) {
+fn apply_style(
+    commands: &mut Commands,
+    theme: &ResolvedTheme,
+    tree: &mut MountedTree,
+    id: UiJsNodeId,
+) {
     let Some(node) = tree.nodes.get_mut(&id) else {
         return;
     };
     match node.tag {
         UiJsTag::Fragment | UiJsTag::List => return,
         UiJsTag::TextSpan => {}
-        _ => apply_box_style(commands, node, tree.color_scheme),
+        _ => apply_box_style(commands, node),
     }
-    apply_text_look(commands, tree, id);
+    apply_text_look(commands, theme, tree, id);
 }
 
 /// Gives the node `id` the color and the font of its text, if it has any, and so do all parts inside
 /// it that have none of their own.
-fn apply_text_look(commands: &mut Commands, tree: &mut MountedTree, id: UiJsNodeId) {
+fn apply_text_look(
+    commands: &mut Commands,
+    theme: &ResolvedTheme,
+    tree: &mut MountedTree,
+    id: UiJsNodeId,
+) {
     let around = tree
         .parents
         .get(&id)
@@ -787,7 +801,7 @@ fn apply_text_look(commands: &mut Commands, tree: &mut MountedTree, id: UiJsNode
     let around = around
         .filter(|_| node.tag == UiJsTag::TextSpan)
         .unwrap_or_default();
-    let style = node.style(tree.color_scheme);
+    let style = node.style();
     let look = TextLook {
         color: style.color.or(around.color),
         font_size: style.font_size.or(around.font_size),
@@ -797,7 +811,7 @@ fn apply_text_look(commands: &mut Commands, tree: &mut MountedTree, id: UiJsNode
     node.text_look = look;
 
     let mut ec = commands.entity(node.entity);
-    let default_color = match tree.color_scheme {
+    let default_color = match theme.color_scheme() {
         ColorScheme::Light => Color::BLACK,
         ColorScheme::Dark => Color::WHITE,
     };
@@ -823,14 +837,14 @@ fn apply_text_look(commands: &mut Commands, tree: &mut MountedTree, id: UiJsNode
 
     for child in tree.children.get(&id).cloned().unwrap_or_default() {
         if tree.is_text_span(child) {
-            apply_text_look(commands, tree, child);
+            apply_text_look(commands, theme, tree, child);
         }
     }
 }
 
 /// Applies everything of a style except the color and the font of its text.
-fn apply_box_style(commands: &mut Commands, node: &mut MountedNode, color_scheme: ColorScheme) {
-    let style = node.style(color_scheme);
+fn apply_box_style(commands: &mut Commands, node: &mut MountedNode) {
+    let style = node.style();
     let mut ui_node = Node::default();
     if node.tag == UiJsTag::Scroll {
         ui_node.overflow = Overflow::scroll_y();

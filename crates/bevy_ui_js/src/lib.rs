@@ -13,7 +13,8 @@
 //! compact [`UiJsOp`] batches instead of diffing a Virtual DOM,
 //! [`parse_tailwind_classes`] compiles Tailwind utilities into [`UiJsStyle`],
 //! and [`JsUiPlugin`] reconciles those ops onto real Bevy UI entities under a
-//! [`UiJsRoot`]. Classes that start with `dark:` count while [`ColorScheme`] says so.
+//! [`UiJsRoot`]. Classes that start with `dark:` count while [`ColorScheme`] says so, and a
+//! [`Theme`] adds colors of its own, such as for `text-primary`.
 //!
 //! # Quick Start
 //!
@@ -62,14 +63,15 @@ mod ops;
 mod plugin;
 mod style;
 mod tailwind;
+mod theme;
 
 /// Commonly used `bevy_ui_js` types.
 pub mod prelude {
     pub use crate::{
-        parse_dark_tailwind_classes, parse_tailwind_classes, ColorScheme, JsUiPlugin, UiJsAlign,
-        UiJsDisplay, UiJsEdges, UiJsEvent, UiJsExtension, UiJsFlexDirection, UiJsJustify,
-        UiJsLength, UiJsNodeId, UiJsOp, UiJsOverflow, UiJsPosition, UiJsRoot, UiJsStyle,
-        UiJsSystems, UiJsTag, UiJsTextAlign, UI_JS_TYPES_DTS,
+        parse_tailwind_classes, ColorScheme, JsUiPlugin, ResolvedTheme, Theme, ThemeColor,
+        UiJsAlign, UiJsDisplay, UiJsEdges, UiJsEvent, UiJsExtension, UiJsFlexDirection,
+        UiJsJustify, UiJsLength, UiJsNodeId, UiJsOp, UiJsOverflow, UiJsPosition, UiJsRoot,
+        UiJsStyle, UiJsSystems, UiJsTag, UiJsTextAlign, UI_JS_TYPES_DTS,
     };
 }
 
@@ -77,7 +79,8 @@ pub use extension::{UiJsExtension, UI_JS_TYPES_DTS};
 pub use ops::{UiJsEvent, UiJsNodeId, UiJsOp, UiJsTag};
 pub use plugin::{JsUiPlugin, UiJsRoot, UiJsSystems};
 pub use style::{
-    ColorScheme, UiJsAlign, UiJsDisplay, UiJsEdges, UiJsFlexDirection, UiJsJustify, UiJsLength,
-    UiJsOverflow, UiJsPosition, UiJsStyle, UiJsTextAlign,
+    UiJsAlign, UiJsDisplay, UiJsEdges, UiJsFlexDirection, UiJsJustify, UiJsLength, UiJsOverflow,
+    UiJsPosition, UiJsStyle, UiJsTextAlign,
 };
-pub use tailwind::{parse_dark_tailwind_classes, parse_tailwind_classes};
+pub use tailwind::parse_tailwind_classes;
+pub use theme::{ColorScheme, ResolvedTheme, Theme, ThemeColor};

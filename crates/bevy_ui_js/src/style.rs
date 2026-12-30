@@ -1,24 +1,7 @@
 //! Display-agnostic UI style model shared between [`crate::parse_tailwind_classes`]
 //! and inline JS `style={{ ... }}` objects before translation into `bevy_ui`.
 
-use bevy_ecs::{reflect::ReflectResource, resource::Resource};
-use bevy_reflect::{prelude::ReflectDefault, Reflect, ReflectDeserialize, ReflectSerialize};
 use serde::{Deserialize, Serialize};
-
-/// Whether views are on a light or a dark screen. Text without a color of its own fits it, and
-/// classes such as `dark:text-white` only count on a dark one.
-///
-/// The app sets this, because only it knows what the user prefers. All views follow when it
-/// changes.
-#[derive(Resource, Reflect, Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[reflect(Resource, Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub enum ColorScheme {
-    /// Dark text on a light background.
-    Light,
-    /// Light text on a dark background, as in the default colors of Bevy.
-    #[default]
-    Dark,
-}
 
 /// CSS length value for layout properties.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]

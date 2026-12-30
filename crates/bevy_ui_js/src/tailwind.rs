@@ -4,41 +4,40 @@
 //! corner radii, typography, and the Tailwind v3/v4 color palette utilities
 //! that developers and LLMs emit in TSX.
 
-use crate::style::{
-    UiJsAlign, UiJsDisplay, UiJsEdges, UiJsFlexDirection, UiJsFontStyle, UiJsJustify, UiJsLength,
-    UiJsOverflow, UiJsPosition, UiJsStyle, UiJsTextAlign, UiJsWhiteSpace, UiJsWordBreak,
+use crate::{
+    style::{
+        UiJsAlign, UiJsDisplay, UiJsEdges, UiJsFlexDirection, UiJsFontStyle, UiJsJustify,
+        UiJsLength, UiJsOverflow, UiJsPosition, UiJsStyle, UiJsTextAlign, UiJsWhiteSpace,
+        UiJsWordBreak,
+    },
+    theme::{ColorScheme, ResolvedTheme},
 };
 
-/// Parses whitespace-separated Tailwind utility tokens into a [`UiJsStyle`].
+/// Parses whitespace-separated Tailwind utility tokens into a [`UiJsStyle`]. Colors can also have
+/// the names that `theme` gives them.
+///
+/// Tokens such as `dark:text-white` only count on a dark screen. As in Tailwind, they go on top of
+/// all others, wherever they are in `classes`.
 ///
 /// Unknown tokens are silently skipped so benign Tailwind utilities never crash
-/// a UI tree. That includes those for a dark screen, which
-/// [`parse_dark_tailwind_classes`] parses.
+/// a UI tree.
 #[must_use]
-pub fn parse_tailwind_classes(classes: &str) -> UiJsStyle {
-    parse_tokens(classes.split_whitespace())
-}
-
-/// Parses only the tokens for a dark screen, such as `dark:text-white`. As in Tailwind,
-/// they go on top of all others, wherever they are in `classes`.
-#[must_use]
-pub fn parse_dark_tailwind_classes(classes: &str) -> UiJsStyle {
-    parse_tokens(
-        classes
-            .split_whitespace()
-            .filter_map(|token| token.strip_prefix("dark:")),
-    )
-}
-
-fn parse_tokens<'a>(tokens: impl Iterator<Item = &'a str>) -> UiJsStyle {
+pub fn parse_tailwind_classes(classes: &str, theme: &ResolvedTheme) -> UiJsStyle {
     let mut style = UiJsStyle::default();
-    for token in tokens {
-        apply_token(&mut style, token);
+    for token in classes.split_whitespace() {
+        apply_token(&mut style, token, theme);
+    }
+    if theme.color_scheme() == ColorScheme::Dark {
+        for token in classes.split_whitespace() {
+            if let Some(token) = token.strip_prefix("dark:") {
+                apply_token(&mut style, token, theme);
+            }
+        }
     }
     style
 }
 
-fn apply_token(style: &mut UiJsStyle, token: &str) {
+fn apply_token(style: &mut UiJsStyle, token: &str, theme: &ResolvedTheme) {
     match token {
         // Display & positioning
         "hidden" => {
@@ -171,11 +170,11 @@ fn apply_token(style: &mut UiJsStyle, token: &str) {
         "font-extrabold" => style.font_weight = Some(800),
         "font-black" => style.font_weight = Some(900),
 
-        _ => apply_prefixed(style, token),
+        _ => apply_prefixed(style, token, theme),
     }
 }
 
-fn apply_prefixed(style: &mut UiJsStyle, token: &str) {
+fn apply_prefixed(style: &mut UiJsStyle, token: &str, theme: &ResolvedTheme) {
     let (negative, base) = match token.strip_prefix('-') {
         Some(rest) => (true, rest),
         None => (false, token),
@@ -225,14 +224,14 @@ fn apply_prefixed(style: &mut UiJsStyle, token: &str) {
     } else if !negative && let Some(rest) = base.strip_prefix("max-h-") {
         style.max_height = parse_size(rest).or(style.max_height);
     } else if !negative && let Some(rest) = base.strip_prefix("bg-") {
-        style.background_color = parse_color(rest).or(style.background_color);
+        style.background_color = parse_color(rest, theme).or(style.background_color);
     } else if !negative && apply_border_width(&mut style.border_width, base) {
     } else if !negative && let Some(rest) = base.strip_prefix("border-") {
-        style.border_color = parse_color(rest).or(style.border_color);
+        style.border_color = parse_color(rest, theme).or(style.border_color);
     } else if !negative && let Some(rest) = base.strip_prefix("text-") {
         if let Some(px) = parse_arbitrary_px(rest) {
             style.font_size = Some(px);
-        } else if let Some(rgba) = parse_color(rest) {
+        } else if let Some(rgba) = parse_color(rest, theme) {
             style.color = Some(rgba);
         }
     } else if !negative
@@ -452,7 +451,12 @@ fn parse_arbitrary_px(raw: &str) -> Option<f32> {
     }
 }
 
-fn parse_color(raw: &str) -> Option<[f32; 4]> {
+/// Parses a color as in the classes of Tailwind, such as `zinc-900`, `black/50`, or `[#e3e5ef]`.
+pub(crate) fn parse_tailwind_color(raw: &str) -> Option<[f32; 4]> {
+    parse_color(raw, &ResolvedTheme::default())
+}
+
+fn parse_color(raw: &str, theme: &ResolvedTheme) -> Option<[f32; 4]> {
     let (base, alpha_override) = match raw.split_once('/') {
         Some((color, opacity)) => {
             let pct: f32 = opacity.parse().ok()?;
@@ -460,19 +464,26 @@ fn parse_color(raw: &str) -> Option<[f32; 4]> {
         }
         None => (raw, None),
     };
-    let mut rgba = match base {
-        "transparent" => [0.0, 0.0, 0.0, 0.0],
-        "black" => [0.0, 0.0, 0.0, 1.0],
-        "white" => [1.0, 1.0, 1.0, 1.0],
-        _ if base.starts_with('[') && base.ends_with(']') => {
-            parse_hex_color(&base[1..base.len() - 1])?
-        }
-        _ => palette_color(base)?,
+    let mut rgba = match theme.color(base) {
+        Some(rgba) => rgba,
+        None => tailwind_color(base)?,
     };
     if let Some(alpha) = alpha_override {
         rgba[3] = alpha;
     }
     Some(rgba)
+}
+
+fn tailwind_color(name: &str) -> Option<[f32; 4]> {
+    match name {
+        "transparent" => Some([0.0, 0.0, 0.0, 0.0]),
+        "black" => Some([0.0, 0.0, 0.0, 1.0]),
+        "white" => Some([1.0, 1.0, 1.0, 1.0]),
+        _ if name.starts_with('[') && name.ends_with(']') => {
+            parse_hex_color(&name[1..name.len() - 1])
+        }
+        _ => palette_color(name),
+    }
 }
 
 fn parse_hex_color(hex: &str) -> Option<[f32; 4]> {
