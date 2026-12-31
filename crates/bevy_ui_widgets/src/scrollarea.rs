@@ -1,3 +1,5 @@
+use accesskit::Role;
+use bevy_a11y::AccessibilityNode;
 use bevy_app::{App, Plugin};
 use bevy_ecs::{
     component::Component,
@@ -15,7 +17,10 @@ use bevy_ui::{ComputedNode, Node, OverflowAxis, ScrollPosition};
 /// Marker component to enable trackpad / mouse wheel scrolling. This should be placed on an
 /// entity that has overflow: scroll.
 #[derive(Component, Debug, Default, Clone, Reflect)]
-#[require(ScrollPosition)]
+#[require(
+    AccessibilityNode(accesskit::Node::new(Role::ScrollView)),
+    ScrollPosition
+)]
 #[reflect(Component)]
 pub struct ScrollArea;
 
