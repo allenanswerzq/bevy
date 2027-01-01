@@ -675,6 +675,8 @@ fn attach_node(
     };
     if let Some(parent_entity) = tree.entity(parent) {
         let index = tree.attach(parent, child, before);
+        // Other views can be in the same entity, so its end can be further back.
+        let index = before.map_or(usize::MAX, |_| index);
         commands
             .entity(parent_entity)
             .insert_child(index, child_entity);

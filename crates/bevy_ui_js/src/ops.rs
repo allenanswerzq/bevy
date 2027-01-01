@@ -214,9 +214,9 @@ pub enum UiJsOp {
 /// Event sent from Bevy back to JS, mostly by `bevy_ui_widgets` observers.
 #[derive(Clone, Debug, PartialEq)]
 pub enum UiJsEvent {
-    /// The entity of a [`UiJsOp::Mount`] does not exist, so its view ends.
+    /// The entity of a [`UiJsOp::Mount`] does not exist, so all views in it end.
     Unmount {
-        /// Entity that had the view.
+        /// Entity that had the views.
         entity: Entity,
     },
     /// A `Button` was clicked or activated via keyboard (`Enter`/`Space`).

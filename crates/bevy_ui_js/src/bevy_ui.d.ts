@@ -22,9 +22,9 @@ declare module "bevy/ui" {
   /** Runs `fn`. The effects, memos and cleanups that it starts end when `dispose` is called. */
   export function createRoot<T>(fn: (dispose: () => void) => T): T;
   /**
-   * Shows a view in the entity of this script, or in `entity`, such as `"42v1"`. It replaces the
-   * view that this script has there. It ends when the entity is despawned, or together with the
-   * plugin or view that calls this.
+   * Shows a view in the entity of this script, or in `entity`, such as `"42v1"`, after all that is
+   * already there. It ends when the entity is despawned, or together with the plugin or view that
+   * calls this.
    */
   export function mount(root: () => UiElement, entity?: string): void;
 

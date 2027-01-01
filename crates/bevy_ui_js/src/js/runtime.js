@@ -395,7 +395,7 @@
   const handlers = new Map();
   // The nodes of all texts and their parts.
   const textNodes = new Set();
-  // The owner of each mounted view by its entity. `null` stands for the script's own entity.
+  // The owners of the views in each entity. `null` stands for the script's own entity.
   const mountOwners = new Map();
 
   /** Returns the ID for a new node, which is removed when the current owner ends. */
@@ -805,10 +805,14 @@
   function Fragment(props) { return jsx(Fragment, props); }
 
   function mount(rootFn, entity = null) {
-    unmount(entity);
     const owner = createOwner(currentOwner);
-    mountOwners.set(entity, owner);
+    const owners = mountOwners.get(entity) ?? new Set();
+    mountOwners.set(entity, owners.add(owner));
     runWithOwner(owner, () => {
+      onCleanup(() => {
+        owners.delete(owner);
+        if (owners.size === 0) mountOwners.delete(entity);
+      });
       const tree = typeof rootFn === "function" ? rootFn() : rootFn;
       const id = allocId();
       emitOp(JSON.stringify({ Mount: { id, entity } }));
@@ -817,8 +821,7 @@
   }
 
   function unmount(entity) {
-    disposeOwner(mountOwners.get(entity));
-    mountOwners.delete(entity);
+    for (const owner of Array.from(mountOwners.get(entity) ?? [])) disposeOwner(owner);
   }
 
   // `target` is an entity for "unmount", and a node ID for all others.
