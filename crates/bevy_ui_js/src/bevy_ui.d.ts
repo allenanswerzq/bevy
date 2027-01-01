@@ -170,13 +170,6 @@ declare module "bevy/ui" {
   export interface ScrollHandle extends ViewHandle {
     /** Shows the end of the content. With `stickToEnd`, the view follows it again. */
     scrollToEnd(): void;
-    /**
-     * Puts the item with `isStop` of a `List` that comes before the visible content at the top.
-     * Without one, this shows the start, until such an item is added there.
-     */
-    scrollToPrevious(): void;
-    /** The same for the item that comes after the one at the top. Without one, this shows the end. */
-    scrollToNext(): void;
   }
 
   export interface CheckboxProps extends BaseProps {
@@ -226,24 +219,45 @@ declare module "bevy/ui" {
     children: (item: T, index: number) => UiChild;
   }
 
-  export interface ListProps<T> extends ForProps<T> {
-    /** Whether `scrollToPrevious` and `scrollToNext` of the `Scroll` can stop at an item. */
-    isStop?: (item: T) => boolean;
+  export interface ListProps {
+    /** How many items there are. New ones come at the end. */
+    count: MaybeReactive<number>;
+    /** Returns the view of an item. Only its index is known, so this is the place to read the item. */
+    children: (index: number) => UiChild;
     /**
-     * Runs when other items get views, and when `each` changes, with the first item that has one
-     * and the one after the last. This is the place to load more items before the user gets there.
+     * Runs when other items get views, with the index of the first one and the one after the last.
+     * This is the place to load items before the user gets there.
      */
     onShow?: (start: number, end: number) => void;
+    /** Runs when another part of the list is visible. */
+    onScroll?: (place: ListPlace) => void;
+    /** Runs once, before the list is laid out. */
+    ref?: (handle: ListHandle) => void;
+  }
+
+  /** What is at the top of the `Scroll` around a list. */
+  export interface ListPlace {
+    /** The first visible item, or the number of items if something after them is at the top. */
+    index: number;
+    /** Whether the visible part starts at the top of this item. */
+    isAtStart: boolean;
+    /** Whether the `Scroll` is at its end. */
+    isAtEnd: boolean;
+  }
+
+  export interface ListHandle {
+    /** Puts an item at the top of the `Scroll` around the list, as far as the content allows. */
+    scrollToItem(index: number): void;
   }
 
   /** Shows one view for each item. */
   export function For<T>(props: ForProps<T>): UiElement;
   /**
-   * The same for many items in a `Scroll`, one below the other. Only the items that can be seen, and
-   * those close to them, have views. An item that comes back gets a new view, so what should not get
-   * lost has to be outside of it.
+   * Shows any number of items in a `Scroll`, one below the other. Only the items that can be seen,
+   * and those close to them, have views. An item that comes back gets a new view, so what should
+   * not get lost has to be outside of it.
    */
-  export function List<T>(props: ListProps<T>): UiElement;
+  export function List(props: ListProps): UiElement;
   export function Fragment(props: { children?: UiChild }): UiElement;
 }
 

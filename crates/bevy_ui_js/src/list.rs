@@ -5,7 +5,7 @@
 //!
 //! In each frame, [`request_items`] finds out which items should have views, and asks the script for
 //! them. After the layout, [`measure_items`] finds out how high they are, and keeps what the user
-//! looks at in its place.
+//! looks at in its place. Until an item has a view, all that the list knows of it is its number.
 
 use alloc::vec::Vec;
 use core::{iter, ops::Range};
@@ -16,7 +16,7 @@ use bevy_ecs::{
     entity::{Entity, EntityHashMap},
     hierarchy::{ChildOf, Children},
     query::{With, Without},
-    system::{In, Query, SystemParam},
+    system::{Query, SystemParam},
 };
 use bevy_text::{ComputedTextBlock, DEFAULT_REM_SIZE_PX};
 use bevy_ui::{
@@ -25,7 +25,7 @@ use bevy_ui::{
 };
 use bevy_ui_widgets::ScrollArea;
 
-use crate::ops::{UiJsEvent, UiJsNodeId};
+use crate::ops::{UiJsEvent, UiJsListPlace, UiJsNodeId};
 
 /// Positions that are less than this apart count as the same, because the layout rounds them.
 const TOLERANCE: f32 = 1.0;
@@ -37,9 +37,16 @@ pub(crate) struct List {
     /// Entity of the script that builds the views.
     script: Entity,
     id: UiJsNodeId,
-    items: Vec<Item>,
-    /// The items that have views, or `None` if the items changed since the script built them.
+    /// Distance from the top of each item to the top of what comes next, or `None` if it never had
+    /// a view.
+    heights: Vec<Option<f32>>,
+    /// The items that have views, or `None` if the script has yet to be asked for the right ones.
     shown: Option<Range<usize>>,
+    /// The place that the script was told about last.
+    told_place: Option<UiJsListPlace>,
+    /// The item that the script wants at the top of the visible part, until [`scroll_to_goals`]
+    /// puts it there.
+    goal: Option<usize>,
     /// Stands in for the height of items that never had a view. Until any item had one, this is the
     /// default size of text.
     usual_height: f32,
@@ -50,25 +57,6 @@ pub(crate) struct List {
     /// The [`ScrollPosition`] that belongs to `view_start`, or `None` until the layout knows where
     /// the list is.
     scroll_position: Option<f32>,
-    /// What the user was looking for above the visible part, if it can still come. Once it is added
-    /// at the start of the list, the list shows it.
-    goal: Option<Goal>,
-}
-
-/// Where the user wants to get by scrolling up.
-#[derive(Clone, Copy)]
-enum Goal {
-    /// To the start of the list.
-    Start,
-    /// To the closest stop, for which [`scroll_to_stop`] found none yet.
-    Stop,
-}
-
-struct Item {
-    /// Distance to the top of what comes next, or `None` if it never had a view.
-    height: Option<f32>,
-    /// Whether [`scroll_to_stop`] can put it at the top.
-    is_stop: bool,
 }
 
 /// A place in a list, which stays the same when items get higher.
@@ -110,55 +98,40 @@ impl List {
         Self {
             script,
             id,
-            items: Vec::new(),
+            heights: Vec::new(),
             shown: None,
+            told_place: None,
+            goal: None,
             usual_height: DEFAULT_REM_SIZE_PX,
             least_height: DEFAULT_REM_SIZE_PX,
             view_start: Place::new(0, 0.0),
             scroll_position: None,
-            goal: Some(Goal::Start),
         }
     }
 
-    /// Replaces `removed` items from `start` on with one for each of `stops`, which says whether
-    /// [`scroll_to_stop`] can put it at the top.
-    pub(crate) fn splice(&mut self, start: usize, removed: usize, stops: Vec<bool>) {
-        let added = stops.len();
-        let view_start = &mut self.view_start;
-        // New items at the end take the place of what came after the list until now.
-        let is_before = view_start.index < start || start == self.items.len();
-        let is_at_start = start == 0 && self.scroll_position.is_none_or(|position| position <= 0.0);
-        if is_at_start && let Some(goal) = self.goal {
-            let last_stop = stops.iter().rposition(|is_stop| *is_stop);
-            *view_start = match (goal, last_stop) {
-                (Goal::Stop, Some(last_stop)) => {
-                    self.goal = None;
-                    Place::new(last_stop, 0.0)
-                }
-                _ => Place::new(0, view_start.distance.min(0.0)),
-            };
-        } else if !is_before && view_start.distance >= 0.0 {
-            if view_start.index < start + removed {
-                *view_start = Place::new(start, 0.0);
-            } else {
-                view_start.index = view_start.index + added - removed;
-            }
+    /// Adds new items at the end, or removes the last ones, until there are `count`.
+    pub(crate) fn set_count(&mut self, count: usize) {
+        if count < self.heights.len() {
+            self.shown = None;
         }
-        let new_items = stops.into_iter().map(|is_stop| Item {
-            height: None,
-            is_stop,
-        });
-        self.items.splice(start..start + removed, new_items);
-        self.shown = None;
+        self.heights.resize(count, None);
+        if self.view_start.index > count {
+            self.view_start = Place::new(count, 0.0);
+        }
+    }
+
+    /// Puts item `index` at the top of the visible part in the next [`scroll_to_goals`].
+    pub(crate) fn scroll_to(&mut self, index: usize) {
+        self.goal = Some(index);
     }
 
     fn height(&self, index: usize) -> f32 {
-        self.items[index].height.unwrap_or(self.usual_height)
+        self.heights[index].unwrap_or(self.usual_height)
     }
 
     /// Returns how high an item is at least, as far as the list can tell.
     fn least_height(&self, index: usize) -> f32 {
-        self.items[index].height.unwrap_or(self.least_height)
+        self.heights[index].unwrap_or(self.least_height)
     }
 
     fn total_height(&self, items: Range<usize>) -> f32 {
@@ -174,7 +147,7 @@ impl List {
     fn place(&self, position: f32) -> Place {
         let mut distance = position;
         let mut index = 0;
-        while index < self.items.len() && distance >= self.height(index) - TOLERANCE {
+        while index < self.heights.len() && distance >= self.height(index) - TOLERANCE {
             distance = (distance - self.height(index)).max(0.0);
             index += 1;
         }
@@ -190,16 +163,15 @@ impl List {
         let moved = scroll_position - old_position;
         if moved != 0.0 {
             self.view_start = self.place(self.position(self.view_start) + moved);
-            self.goal = Some(Goal::Start);
         }
         self.scroll_position = Some(scroll_position);
     }
 
     /// Puts the end of the list at the end of the visible part.
     fn show_end(&mut self, view_height: f32) {
-        let items = (0..self.items.len()).rev();
-        let shown = self.count_until_full(items, view_height, Self::least_height);
-        self.view_start = Place::new(self.items.len() - shown, 0.0);
+        let count = self.heights.len();
+        let shown = self.count_until_full((0..count).rev(), view_height, Self::least_height);
+        self.view_start = Place::new(count - shown, 0.0);
     }
 
     /// Returns the items in the visible part, and as many above and below it as fit into its height.
@@ -211,9 +183,9 @@ impl List {
         let items_above = (0..index).rev();
         let above = self.count_until_full(items_above, view_height - distance, Self::height);
         // The visible part must not have an empty space, even if all of its items are low.
-        let items = index..self.items.len();
+        let items = index..self.heights.len();
         let shown = self.count_until_full(items, distance + view_height, Self::least_height);
-        let items_below = index + shown..self.items.len();
+        let items_below = index + shown..self.heights.len();
         let below = self.count_until_full(items_below, view_height, Self::height);
         index - above..index + shown + below
     }
@@ -237,13 +209,13 @@ impl List {
     /// Remembers how high the items from `start` on are.
     fn set_heights(&mut self, start: usize, heights: impl Iterator<Item = f32>) {
         let mut has_changed = false;
-        for (item, height) in self.items[start..].iter_mut().zip(heights) {
-            has_changed |= item.height.replace(height) != Some(height);
+        for (item, height) in self.heights[start..].iter_mut().zip(heights) {
+            has_changed |= item.replace(height) != Some(height);
         }
         if !has_changed {
             return;
         }
-        let heights = self.items.iter().filter_map(|item| item.height);
+        let heights = self.heights.iter().flatten().copied();
         let seen: Vec<f32> = heights.filter(|height| *height > 0.0).collect();
         let average = seen.iter().sum::<f32>() / seen.len() as f32;
         let distance = |height: &f32| (height - average).abs();
@@ -258,15 +230,39 @@ impl List {
             self.least_height = least;
         }
     }
+}
 
-    /// Returns the scroll positions that put a stop at the top of the visible part.
-    fn stops(&self) -> impl Iterator<Item = f32> {
-        let mut top = self.scroll_position.unwrap_or_default() - self.position(self.view_start);
-        (0..self.items.len()).filter_map(move |index| {
-            let position = top;
-            top += self.height(index);
-            self.items[index].is_stop.then_some(position)
-        })
+/// Scrolls to the item that a script wants at the top of each list.
+///
+/// Runs after the end of each `Scroll` was compared with its position. The new position is often
+/// past that end, because items without views can be higher than the list expects.
+/// [`measure_items`] finds out where it is.
+pub(crate) fn scroll_to_goals(
+    mut lists: Query<(Entity, &mut List)>,
+    parents: Query<&ChildOf>,
+    mut scrolls: Query<(&mut ScrollPosition, Option<&mut StickToEnd>), With<ScrollArea>>,
+) {
+    for (entity, mut list) in &mut lists {
+        let count = list.heights.len();
+        let Some(goal) = list.goal.take().filter(|goal| *goal < count) else {
+            continue;
+        };
+        let scroll = parents
+            .iter_ancestors(entity)
+            .find(|&parent| scrolls.contains(parent));
+        let Some(Ok((mut position, stick_to_end))) = scroll.map(|scroll| scrolls.get_mut(scroll))
+        else {
+            continue;
+        };
+        list.follow(position.y);
+        let place = Place::new(goal, 0.0);
+        let moved = list.position(place) - list.position(list.view_start);
+        position.y = (position.y + moved).max(0.0);
+        if let Some(mut stick_to_end) = stick_to_end {
+            stick_to_end.is_at_end = false;
+        }
+        list.view_start = place;
+        list.scroll_position = Some(position.y);
     }
 }
 
@@ -281,7 +277,7 @@ pub(crate) fn request_items(
 ) -> Vec<(Entity, UiJsEvent)> {
     let mut events = Vec::new();
     for (entity, mut list, parts) in &mut lists {
-        let count = list.items.len();
+        let count = list.heights.len();
         let mut around = parents.iter_ancestors(entity);
         let near = if let Some((scroll, (scroll_node, position, stick_to_end))) =
             around.find_map(|parent| Some((parent, scrolls.get(parent).ok()?)))
@@ -479,7 +475,7 @@ struct ListLayout {
 }
 
 /// Remembers how high the items with views are, and scrolls so that the visible part still starts at
-/// the same place.
+/// the same place. Returns the events that tell scripts about that place if it is a new one.
 ///
 /// Runs after the layout, and before anything depends on the scroll position.
 pub(crate) fn measure_items(
@@ -494,7 +490,7 @@ pub(crate) fn measure_items(
         ),
         With<ScrollArea>,
     >,
-) {
+) -> Vec<(Entity, UiJsEvent)> {
     let mut list_layouts = Vec::new();
     // Where the visible part of each `Scroll` has to start now. If several lists are in it, the
     // most exact one decides: one with an anchor, or else the one with the closest item above it.
@@ -563,6 +559,7 @@ pub(crate) fn measure_items(
         }
     }
 
+    let mut events = Vec::new();
     for layout in list_layouts {
         let (Ok((_, mut list, _)), Ok((scroll_layout, target, mut position, stick_to_end))) =
             (lists.get_mut(layout.list), scrolls.get_mut(layout.scroll))
@@ -595,46 +592,20 @@ pub(crate) fn measure_items(
             };
         list.scroll_position = Some(scroll_position);
         let place = if scroll_position >= layout.end - TOLERANCE {
-            Place::new(list.items.len(), (scroll_position - layout.end).max(0.0))
+            Place::new(list.heights.len(), (scroll_position - layout.end).max(0.0))
         } else {
             list.place(scroll_position - layout.start)
         };
         list.view_start = Place { anchor, ..place };
-    }
-}
 
-/// Scrolls a `Scroll` node to the closest stop after the top of what is visible, or before it unless
-/// `is_next`. If there is none, that is the end, or the start until a stop is added there.
-pub(crate) fn scroll_to_stop(
-    In((scroll, is_next)): In<(Entity, bool)>,
-    children: Query<&Children>,
-    mut lists: Query<&mut List>,
-    mut scrolls: Query<(&ComputedNode, &mut ScrollPosition, Option<&mut StickToEnd>)>,
-) {
-    let Ok((node, mut position, stick_to_end)) = scrolls.get_mut(scroll) else {
-        return;
-    };
-    let end = node.max_scroll_position().y * node.inverse_scale_factor();
-    let stops = children
-        .iter_descendants(scroll)
-        .filter_map(|child| lists.get(child).ok())
-        .flat_map(List::stops)
-        .map(|stop| stop.clamp(0.0, end));
-    let stop = if is_next {
-        let after = stops.filter(|stop| *stop >= position.y + TOLERANCE);
-        Some(after.fold(end, f32::min))
-    } else {
-        let before = stops.filter(|stop| *stop <= position.y - TOLERANCE);
-        before.reduce(f32::max)
-    };
-    position.y = stop.unwrap_or(0.0);
-    if let Some(mut stick_to_end) = stick_to_end {
-        stick_to_end.is_at_end = position.y >= end;
-    }
-    for child in children.iter_descendants(scroll) {
-        if let Ok(mut list) = lists.get_mut(child) {
-            list.follow(position.y);
-            list.goal = stop.is_none().then_some(Goal::Stop);
+        let place = UiJsListPlace {
+            index: place.index,
+            is_at_start: place.distance.abs() < TOLERANCE,
+            is_at_end: scroll_position >= scroll_end - TOLERANCE,
+        };
+        if list.told_place.replace(place) != Some(place) {
+            events.push((list.script, UiJsEvent::ScrollItems { id: list.id, place }));
         }
     }
+    events
 }

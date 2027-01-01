@@ -1,7 +1,7 @@
 //! Compact batched UI operations (`UiJsOp`) emitted from TSX into Bevy ECS, and
 //! interaction events (`UiJsEvent`) dispatched back from Bevy observers to JS.
 
-use alloc::{boxed::Box, string::String, vec::Vec};
+use alloc::{boxed::Box, string::String};
 
 use bevy_ecs::entity::Entity;
 use serde::{Deserialize, Serialize};
@@ -170,24 +170,19 @@ pub enum UiJsOp {
         /// Target node ID.
         id: UiJsNodeId,
     },
-    /// Scrolls a `Scroll` node to the item of a [`UiJsTag::List`] before or after the top of what is
-    /// visible, out of those where it can stop.
-    ScrollToStop {
+    /// Changes how many items a `List` node has. They are added and removed at the end.
+    SetItemCount {
         /// Target node ID.
         id: UiJsNodeId,
-        /// Whether to go to the one after it.
-        is_next: bool,
+        /// The new number of items.
+        count: usize,
     },
-    /// Replaces items of a `List` node.
-    SpliceItems {
+    /// Scrolls the `Scroll` node around a `List` node until an item is at the top.
+    ScrollToItem {
         /// Target node ID.
         id: UiJsNodeId,
-        /// Index of the first item to replace.
-        start: usize,
-        /// How many items to remove.
-        removed: usize,
-        /// For each new item, whether [`UiJsOp::ScrollToStop`] can put it at the top.
-        stops: Vec<bool>,
+        /// Index of the item.
+        index: usize,
     },
     /// Sets the checked state of a `Checkbox` node.
     SetChecked {
@@ -209,6 +204,17 @@ pub enum UiJsOp {
         /// Current slider value.
         value: f32,
     },
+}
+
+/// What is at the top of the `Scroll` around a [`UiJsTag::List`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct UiJsListPlace {
+    /// Index of the first visible item, or how many there are if something after them comes first.
+    pub index: usize,
+    /// Whether the visible part starts at the top of this item.
+    pub is_at_start: bool,
+    /// Whether the `Scroll` is at its end.
+    pub is_at_end: bool,
 }
 
 /// Event sent from Bevy back to JS, mostly by `bevy_ui_widgets` observers.
@@ -251,7 +257,7 @@ pub enum UiJsEvent {
         /// Target node ID.
         id: UiJsNodeId,
     },
-    /// Other items of a `List` should have views than until now, or its items changed.
+    /// Other items of a `List` should have views than until now.
     ShowItems {
         /// Target node ID.
         id: UiJsNodeId,
@@ -259,5 +265,12 @@ pub enum UiJsEvent {
         start: usize,
         /// Index after the last one.
         end: usize,
+    },
+    /// Another part of a `List` is visible.
+    ScrollItems {
+        /// Target node ID.
+        id: UiJsNodeId,
+        /// Where that part starts.
+        place: UiJsListPlace,
     },
 }

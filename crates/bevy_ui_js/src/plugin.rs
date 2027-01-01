@@ -47,7 +47,7 @@ use tracing::{error, warn};
 use crate::{
     extension::UiJsExtension,
     input::{fit_text_areas, script_input, ScriptTextArea},
-    list::{measure_items, request_items, scroll_to_stop, List},
+    list::{measure_items, request_items, scroll_to_goals, List},
     ops::{UiJsEvent, UiJsNodeId, UiJsOp, UiJsTag},
     style::{
         UiJsAlign, UiJsDisplay, UiJsEdges, UiJsFlexDirection, UiJsFontStyle, UiJsJustify,
@@ -261,11 +261,12 @@ impl Plugin for JsUiPlugin {
             PostUpdate,
             (
                 reconcile_ui_js_trees.in_set(UiJsSystems::Apply),
-                request_items
-                    .pipe(send_events)
+                (scroll_to_goals, request_items.pipe(send_events))
+                    .chain()
                     .in_set(UiJsSystems::ShowItems),
                 apply_item_ops.in_set(UiJsSystems::ApplyItems),
                 measure_items
+                    .pipe(send_events)
                     .in_set(UiSystems::Layout)
                     .after(ui_layout_system)
                     .before(update_computed_nodes),
@@ -609,22 +610,20 @@ fn apply_ui_op(
                 commands.entity(node.entity).queue(scroll_to_end);
             }
         }
-        UiJsOp::ScrollToStop { id, is_next } => {
-            if let Some(node) = tree.nodes.get(&id) {
-                commands.run_system_cached_with(scroll_to_stop, (node.entity, is_next));
-            }
-        }
-        UiJsOp::SpliceItems {
-            id,
-            start,
-            removed,
-            stops,
-        } => {
+        UiJsOp::SetItemCount { id, count } => {
             if let Some(node) = tree.nodes.get(&id) {
                 commands
                     .entity(node.entity)
                     .entry::<List>()
-                    .and_modify(move |mut list| list.splice(start, removed, stops));
+                    .and_modify(move |mut list| list.set_count(count));
+            }
+        }
+        UiJsOp::ScrollToItem { id, index } => {
+            if let Some(node) = tree.nodes.get(&id) {
+                commands
+                    .entity(node.entity)
+                    .entry::<List>()
+                    .and_modify(move |mut list| list.scroll_to(index));
             }
         }
         UiJsOp::SetChecked { id, checked } => {

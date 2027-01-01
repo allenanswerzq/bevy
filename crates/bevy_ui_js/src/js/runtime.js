@@ -470,8 +470,6 @@
     };
     if (type === "Scroll") {
       handle.scrollToEnd = () => emitOp(JSON.stringify({ ScrollToEnd: { id } }));
-      handle.scrollToPrevious = () => emitOp(JSON.stringify({ ScrollToStop: { id, is_next: false } }));
-      handle.scrollToNext = () => emitOp(JSON.stringify({ ScrollToStop: { id, is_next: true } }));
     }
     return handle;
   }
@@ -533,7 +531,7 @@
     }
   }
 
-  /** Returns the items of a `<For>` or `<List>`, each with the key that says which is which. */
+  /** Returns the items of a `<For>`, each with the key that says which is which. */
   function readItems({ each, key }) {
     const items = typeof each === "function" ? each() : each;
     if (!Array.isArray(items)) return [];
@@ -545,13 +543,13 @@
   }
 
   /**
-   * Returns a function that lets the node `slotId` show some items in their order, and takes the
-   * index of the first one too. Items that it already shows keep their views.
+   * Returns a function that lets the node `slotId` show some items in their order. Items that it
+   * already shows keep their views.
    */
   function createItemViews(slotId, renderItem) {
     const itemsOwner = currentOwner;
     let entries = [];
-    return (items, firstIndex) => {
+    return (items) => {
       const oldQueues = new Map();
       for (const entry of entries) {
         let q = oldQueues.get(entry.key);
@@ -573,7 +571,7 @@
             let itemSlotId;
             runWithOwner(itemOwner, () => {
               itemSlotId = allocNode("Fragment", slotId);
-              untrack(() => mountChild(itemSlotId, renderItem(item, firstIndex + i), null));
+              untrack(() => mountChild(itemSlotId, renderItem(item, i), null));
             });
             nextEntries.push({ key, slotId: itemSlotId, owner: itemOwner });
           }
@@ -601,38 +599,6 @@
       }
       entries = nextEntries;
     };
-  }
-
-  /**
-   * Tells the list `id` how to get from `items` to `nextItems`. It remembers how high each item is,
-   * so those that are in both stay. Returns whether anything changed.
-   */
-  function spliceItems(id, items, nextItems, isStop) {
-    const keys = new Set(items.map(({ key }) => key));
-    const nextKeys = new Set(nextItems.map(({ key }) => key));
-    let hasChanged = false;
-    let index = 0;
-    let nextIndex = 0;
-    while (index < items.length || nextIndex < nextItems.length) {
-      const firstRemoved = index;
-      const start = nextIndex;
-      while (items[index]?.key !== nextItems[nextIndex]?.key) {
-        const isGone = index < items.length && !nextKeys.has(items[index].key);
-        const isNew = nextIndex < nextItems.length && !keys.has(nextItems[nextIndex].key);
-        // An item that moved is neither, so it is removed in one place and added in the other.
-        if (index < items.length && (isGone || !isNew)) index += 1;
-        if (nextIndex < nextItems.length && !isGone) nextIndex += 1;
-      }
-      const removed = index - firstRemoved;
-      const stops = nextItems.slice(start, nextIndex).map(({ item }) => Boolean(isStop?.(item)));
-      if (removed > 0 || stops.length > 0) {
-        emitOp(JSON.stringify({ SpliceItems: { id, start, removed, stops } }));
-        hasChanged = true;
-      }
-      index += 1;
-      nextIndex += 1;
-    }
-    return hasChanged;
   }
 
   function mountElement(parentId, el, beforeId) {
@@ -668,7 +634,7 @@
       const slotId = allocNode("Fragment", parentId);
       attach(parentId, slotId, beforeId);
       const showItems = createItemViews(slotId, props.children);
-      effect(() => showItems(readItems(props), 0));
+      effect(() => showItems(readItems(props)));
       return [slotId];
     }
     if (type === List) {
@@ -680,22 +646,21 @@
         return id;
       });
       const showItems = createItemViews(slotId, props.children);
-      let items = [];
-      let shown = [0, 0];
-      const onShow = () => untrack(() => props.onShow?.(...shown));
-      effect(() => {
-        const nextItems = readItems(props);
-        const hasChanged = untrack(() => spliceItems(listId, items, nextItems, props.isStop));
-        items = nextItems;
-        // If they changed, `onShowItems` comes next.
-        if (!hasChanged) onShow();
+      bindValue(props.count, (count) => {
+        emitOp(JSON.stringify({ SetItemCount: { id: listId, count } }));
+      });
+      props.ref?.({
+        scrollToItem: (index) => emitOp(JSON.stringify({ ScrollToItem: { id: listId, index } })),
       });
       handlers.set(listId, {
-        onShowItems(range) {
-          shown = range;
-          const [start, end] = range;
-          showItems(items.slice(start, end), start);
-          onShow();
+        onShowItems(start, end) {
+          // The index of an item is all that there is of it.
+          const indexes = Array.from({ length: end - start }, (_, offset) => start + offset);
+          showItems(indexes.map((index) => ({ item: index, key: index })));
+          props.onShow?.(start, end);
+        },
+        onScrollItems(index, isAtStart, isAtEnd) {
+          props.onScroll?.({ index, isAtStart, isAtEnd });
         },
       });
       return [listId];
@@ -837,7 +802,7 @@
   }
 
   // `target` is an entity for "unmount", and a node ID for all others.
-  function dispatchEvent(kind, target, value) {
+  function dispatchEvent(kind, target, ...values) {
     if (kind === "unmount") {
       unmount(target);
       return;
@@ -845,9 +810,10 @@
     const entry = handlers.get(target);
     if (!entry) return;
     if (kind === "press" && typeof entry.onPress === "function") entry.onPress();
-    else if (kind === "change" && typeof entry.onChange === "function") entry.onChange(value);
+    else if (kind === "change" && typeof entry.onChange === "function") entry.onChange(...values);
     else if (kind === "submit" && typeof entry.onSubmit === "function") entry.onSubmit();
-    else if (kind === "show_items") entry.onShowItems(value);
+    else if (kind === "show_items") entry.onShowItems(...values);
+    else if (kind === "scroll_items") entry.onScrollItems(...values);
   }
 
   const api = {

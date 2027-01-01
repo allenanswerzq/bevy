@@ -94,8 +94,15 @@ impl UiJsExtension {
                 }
                 UiJsEvent::Submit { id } => func.call::<_, ()>(("submit", *id, ())),
                 UiJsEvent::ShowItems { id, start, end } => {
-                    func.call::<_, ()>(("show_items", *id, &[*start, *end][..]))
+                    func.call::<_, ()>(("show_items", *id, *start, *end))
                 }
+                UiJsEvent::ScrollItems { id, place } => func.call::<_, ()>((
+                    "scroll_items",
+                    *id,
+                    place.index,
+                    place.is_at_start,
+                    place.is_at_end,
+                )),
             }
         })
     }

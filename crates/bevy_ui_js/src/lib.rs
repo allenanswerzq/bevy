@@ -76,7 +76,7 @@ pub mod prelude {
 }
 
 pub use extension::{UiJsExtension, UI_JS_TYPES_DTS};
-pub use ops::{UiJsEvent, UiJsNodeId, UiJsOp, UiJsTag};
+pub use ops::{UiJsEvent, UiJsListPlace, UiJsNodeId, UiJsOp, UiJsTag};
 pub use plugin::{send_ui_js_events, JsUiPlugin, UiJsRoot, UiJsSystems};
 pub use style::{
     UiJsAlign, UiJsDisplay, UiJsEdges, UiJsFlexDirection, UiJsJustify, UiJsLength, UiJsOverflow,
