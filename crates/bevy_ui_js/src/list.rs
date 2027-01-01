@@ -13,7 +13,7 @@ use core::{iter, ops::Range};
 use bevy_ecs::{
     change_detection::DetectChangesMut,
     component::Component,
-    entity::Entity,
+    entity::{Entity, EntityHashMap},
     hierarchy::{ChildOf, Children},
     query::{With, Without},
     system::{In, Query, SystemParam},
@@ -47,8 +47,21 @@ pub(crate) struct List {
     least_height: f32,
     /// Where the visible part of the `Scroll` starts.
     view_start: Place,
-    /// The [`ScrollPosition`] that belongs to `view_start`.
-    scroll_position: f32,
+    /// The [`ScrollPosition`] that belongs to `view_start`, or `None` until the layout knows where
+    /// the list is.
+    scroll_position: Option<f32>,
+    /// What the user was looking for above the visible part, if it can still come. Once it is added
+    /// at the start of the list, the list shows it.
+    goal: Option<Goal>,
+}
+
+/// Where the user wants to get by scrolling up.
+#[derive(Clone, Copy)]
+enum Goal {
+    /// To the start of the list.
+    Start,
+    /// To the closest stop, for which [`scroll_to_stop`] found none yet.
+    Stop,
 }
 
 struct Item {
@@ -102,7 +115,8 @@ impl List {
             usual_height: DEFAULT_REM_SIZE_PX,
             least_height: DEFAULT_REM_SIZE_PX,
             view_start: Place::new(0, 0.0),
-            scroll_position: 0.0,
+            scroll_position: None,
+            goal: Some(Goal::Start),
         }
     }
 
@@ -113,7 +127,17 @@ impl List {
         let view_start = &mut self.view_start;
         // New items at the end take the place of what came after the list until now.
         let is_before = view_start.index < start || start == self.items.len();
-        if !is_before && view_start.distance >= 0.0 {
+        let is_at_start = start == 0 && self.scroll_position.is_none_or(|position| position <= 0.0);
+        if is_at_start && let Some(goal) = self.goal {
+            let last_stop = stops.iter().rposition(|is_stop| *is_stop);
+            *view_start = match (goal, last_stop) {
+                (Goal::Stop, Some(last_stop)) => {
+                    self.goal = None;
+                    Place::new(last_stop, 0.0)
+                }
+                _ => Place::new(0, view_start.distance.min(0.0)),
+            };
+        } else if !is_before && view_start.distance >= 0.0 {
             if view_start.index < start + removed {
                 *view_start = Place::new(start, 0.0);
             } else {
@@ -159,11 +183,16 @@ impl List {
 
     /// Takes over a [`ScrollPosition`] that something else changed.
     fn follow(&mut self, scroll_position: f32) {
-        let moved = scroll_position - self.scroll_position;
+        // A new list starts with its first items, wherever it is.
+        let Some(old_position) = self.scroll_position else {
+            return;
+        };
+        let moved = scroll_position - old_position;
         if moved != 0.0 {
             self.view_start = self.place(self.position(self.view_start) + moved);
+            self.goal = Some(Goal::Start);
         }
-        self.scroll_position = scroll_position;
+        self.scroll_position = Some(scroll_position);
     }
 
     /// Puts the end of the list at the end of the visible part.
@@ -232,7 +261,7 @@ impl List {
 
     /// Returns the scroll positions that put a stop at the top of the visible part.
     fn stops(&self) -> impl Iterator<Item = f32> {
-        let mut top = self.scroll_position - self.position(self.view_start);
+        let mut top = self.scroll_position.unwrap_or_default() - self.position(self.view_start);
         (0..self.items.len()).filter_map(move |index| {
             let position = top;
             top += self.height(index);
@@ -321,6 +350,7 @@ pub(crate) struct Layouts<'w, 's> {
     children: Query<'w, 's, &'static Children>,
     parents: Query<'w, 's, &'static ChildOf>,
     texts: Query<'w, 's, &'static ComputedTextBlock>,
+    lists: Query<'w, 's, (), With<List>>,
 }
 
 impl Layouts<'_, '_> {
@@ -379,9 +409,14 @@ impl Layouts<'_, '_> {
             .sum()
     }
 
-    /// Returns what is `position` below the top of `ancestor`, or next below that.
+    /// Returns what is `position` below the top of `ancestor`, or next below that. It is `None` in
+    /// a spacer, which only stands in for views.
     fn anchor(&self, ancestor: Entity, position: f32) -> Option<Anchor> {
         let (node, top) = self.innermost_node(ancestor, position)?;
+        // The items themselves are in the node between the spacers.
+        if self.lists.contains(self.parents.get(node).ok()?.parent()) {
+            return None;
+        }
         let text = self.texts.get(node).ok();
         let line = text.and_then(|text| {
             let mut lines = text.buffer().lines();
@@ -433,6 +468,16 @@ impl Layouts<'_, '_> {
     }
 }
 
+/// Where the layout put a list. All positions are in logical pixels below the top of its `Scroll`.
+struct ListLayout {
+    list: Entity,
+    scroll: Entity,
+    /// Where the first item would be if the items above those with views had their usual height.
+    start: f32,
+    /// Where the list ends.
+    end: f32,
+}
+
 /// Remembers how high the items with views are, and scrolls so that the visible part still starts at
 /// the same place.
 ///
@@ -450,6 +495,10 @@ pub(crate) fn measure_items(
         With<ScrollArea>,
     >,
 ) {
+    let mut list_layouts = Vec::new();
+    // Where the visible part of each `Scroll` has to start now. If several lists are in it, the
+    // most exact one decides: one with an anchor, or else the one with the closest item above it.
+    let mut new_positions = EntityHashMap::<((bool, f32), f32)>::default();
     for (entity, mut list, parts) in &mut lists {
         let (Some(shown), &[before, items, after]) = (list.shown.clone(), &parts[..]) else {
             continue;
@@ -458,8 +507,7 @@ pub(crate) fn measure_items(
         let Some(scroll) = around.find(|&parent| scrolls.contains(parent)) else {
             continue;
         };
-        let Ok((scroll_layout, target, mut position, stick_to_end)) = scrolls.get_mut(scroll)
-        else {
+        let Ok((scroll_layout, target, position, _)) = scrolls.get(scroll) else {
             continue;
         };
         let Some((scroll_layout, _)) = scroll_layout.get_layout(true) else {
@@ -482,50 +530,85 @@ pub(crate) fn measure_items(
         };
         // The layout measures from the top of this border, and scroll positions from its bottom.
         let border = scroll_layout.border.top;
-        let shown_position = (layouts.parent_top(entity, scroll) + shown_top - border) / scale;
-        let list_position = shown_position - list.total_height(0..shown.start);
-        let scroll_end = scroll_layout.scroll_height() / scale;
-        let anchor = if stick_to_end.is_some_and(|stick_to_end| stick_to_end.is_at_end) {
-            // The layout is about to scroll there.
-            list.scroll_position = scroll_end;
-            None
+        let shown_start = (layouts.parent_top(entity, scroll) + shown_top - border) / scale;
+        let after_height = layouts
+            .edges(after)
+            .map_or(0.0, |edges| edges.end - edges.start);
+        let start = shown_start - list.total_height(0..shown.start);
+        list_layouts.push(ListLayout {
+            list: entity,
+            scroll,
+            start,
+            end: shown_start + list.total_height(shown) + after_height / scale,
+        });
+
+        let place = list.view_start;
+        let anchor_position = place
+            .anchor
+            .and_then(|anchor| layouts.anchor_position(anchor, scroll));
+        let new_position = if let Some(anchor_position) = anchor_position {
+            ((false, 0.0), (anchor_position - border) / scale)
         } else {
-            let anchored = list.view_start.anchor.and_then(|anchor| {
-                let position = layouts.anchor_position(anchor, scroll)?;
-                Some((anchor, (position - border) / scale))
-            });
-            let (anchor, anchor_position) = anchored.unzip();
-            // What is above the list stays in its place by itself.
-            let is_in_list = list.view_start.distance >= 0.0;
-            let place_position = is_in_list.then(|| list_position + list.position(list.view_start));
-            if let Some(new_position) = anchor_position.or(place_position) {
-                let new_position = new_position.clamp(0.0, scroll_end);
-                if (new_position - position.y).abs() >= TOLERANCE {
-                    position.y = new_position;
-                }
+            list.view_start.anchor = None;
+            // What is above the list stays in its place by itself. So does everything around a new
+            // list.
+            if place.distance < 0.0 || list.scroll_position.is_none() {
+                continue;
             }
-            list.scroll_position = position.y;
-            // It stays the same until somebody scrolls. If it was a new one each time, a text that
-            // wraps in one way and back again would end up in another place.
-            anchor.or_else(|| {
-                let anchor = layouts.anchor(scroll, position.y * scale + border)?;
-                // A spacer only stands in for views.
-                (anchor.node != before && anchor.node != after).then_some(anchor)
-            })
+            ((true, place.distance), start + list.position(place))
         };
-        list.view_start = Place {
-            anchor,
-            ..list.place(list.scroll_position - list_position)
+        let best = new_positions.entry(scroll).or_insert(new_position);
+        if new_position.0 < best.0 {
+            *best = new_position;
+        }
+    }
+
+    for layout in list_layouts {
+        let (Ok((_, mut list, _)), Ok((scroll_layout, target, mut position, stick_to_end))) =
+            (lists.get_mut(layout.list), scrolls.get_mut(layout.scroll))
+        else {
+            continue;
         };
+        let Some((scroll_layout, _)) = scroll_layout.get_layout(true) else {
+            continue;
+        };
+        let scale = target.scale_factor();
+        let scroll_end = scroll_layout.scroll_height() / scale;
+        let (scroll_position, anchor) =
+            if stick_to_end.is_some_and(|stick_to_end| stick_to_end.is_at_end) {
+                // The layout is about to scroll there.
+                (scroll_end, None)
+            } else {
+                if let Some((_, new_position)) = new_positions.get(&layout.scroll) {
+                    let new_position = new_position.clamp(0.0, scroll_end);
+                    if (new_position - position.y).abs() >= TOLERANCE {
+                        position.y = new_position;
+                    }
+                }
+                // It stays the same until somebody scrolls. If it was a new one each time, a text
+                // that wraps in one way and back again would end up in another place.
+                let anchor = list.view_start.anchor.or_else(|| {
+                    let top = position.y * scale + scroll_layout.border.top;
+                    layouts.anchor(layout.scroll, top)
+                });
+                (position.y, anchor)
+            };
+        list.scroll_position = Some(scroll_position);
+        let place = if scroll_position >= layout.end - TOLERANCE {
+            Place::new(list.items.len(), (scroll_position - layout.end).max(0.0))
+        } else {
+            list.place(scroll_position - layout.start)
+        };
+        list.view_start = Place { anchor, ..place };
     }
 }
 
 /// Scrolls a `Scroll` node to the closest stop after the top of what is visible, or before it unless
-/// `is_next`. If there is none, that is the end or the start of the content.
+/// `is_next`. If there is none, that is the end, or the start until a stop is added there.
 pub(crate) fn scroll_to_stop(
     In((scroll, is_next)): In<(Entity, bool)>,
     children: Query<&Children>,
-    lists: Query<&List>,
+    mut lists: Query<&mut List>,
     mut scrolls: Query<(&ComputedNode, &mut ScrollPosition, Option<&mut StickToEnd>)>,
 ) {
     let Ok((node, mut position, stick_to_end)) = scrolls.get_mut(scroll) else {
@@ -537,16 +620,21 @@ pub(crate) fn scroll_to_stop(
         .filter_map(|child| lists.get(child).ok())
         .flat_map(List::stops)
         .map(|stop| stop.clamp(0.0, end));
-    position.y = if is_next {
-        stops
-            .filter(|stop| *stop >= position.y + TOLERANCE)
-            .fold(end, f32::min)
+    let stop = if is_next {
+        let after = stops.filter(|stop| *stop >= position.y + TOLERANCE);
+        Some(after.fold(end, f32::min))
     } else {
-        stops
-            .filter(|stop| *stop <= position.y - TOLERANCE)
-            .fold(0.0, f32::max)
+        let before = stops.filter(|stop| *stop <= position.y - TOLERANCE);
+        before.reduce(f32::max)
     };
+    position.y = stop.unwrap_or(0.0);
     if let Some(mut stick_to_end) = stick_to_end {
         stick_to_end.is_at_end = position.y >= end;
+    }
+    for child in children.iter_descendants(scroll) {
+        if let Ok(mut list) = lists.get_mut(child) {
+            list.follow(position.y);
+            list.goal = stop.is_none().then_some(Goal::Stop);
+        }
     }
 }

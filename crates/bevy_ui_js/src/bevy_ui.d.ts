@@ -172,7 +172,7 @@ declare module "bevy/ui" {
     scrollToEnd(): void;
     /**
      * Puts the item with `isStop` of a `List` that comes before the visible content at the top.
-     * Without one, this shows the start.
+     * Without one, this shows the start, until such an item is added there.
      */
     scrollToPrevious(): void;
     /** The same for the item that comes after the one at the top. Without one, this shows the end. */
@@ -229,6 +229,11 @@ declare module "bevy/ui" {
   export interface ListProps<T> extends ForProps<T> {
     /** Whether `scrollToPrevious` and `scrollToNext` of the `Scroll` can stop at an item. */
     isStop?: (item: T) => boolean;
+    /**
+     * Runs when other items get views, and when `each` changes, with the first item that has one
+     * and the one after the last. This is the place to load more items before the user gets there.
+     */
+    onShow?: (start: number, end: number) => void;
   }
 
   /** Shows one view for each item. */

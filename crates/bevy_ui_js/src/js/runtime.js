@@ -605,11 +605,12 @@
 
   /**
    * Tells the list `id` how to get from `items` to `nextItems`. It remembers how high each item is,
-   * so those that are in both stay.
+   * so those that are in both stay. Returns whether anything changed.
    */
   function spliceItems(id, items, nextItems, isStop) {
     const keys = new Set(items.map(({ key }) => key));
     const nextKeys = new Set(nextItems.map(({ key }) => key));
+    let hasChanged = false;
     let index = 0;
     let nextIndex = 0;
     while (index < items.length || nextIndex < nextItems.length) {
@@ -626,10 +627,12 @@
       const stops = nextItems.slice(start, nextIndex).map(({ item }) => Boolean(isStop?.(item)));
       if (removed > 0 || stops.length > 0) {
         emitOp(JSON.stringify({ SpliceItems: { id, start, removed, stops } }));
+        hasChanged = true;
       }
       index += 1;
       nextIndex += 1;
     }
+    return hasChanged;
   }
 
   function mountElement(parentId, el, beforeId) {
@@ -678,13 +681,22 @@
       });
       const showItems = createItemViews(slotId, props.children);
       let items = [];
+      let shown = [0, 0];
+      const onShow = () => untrack(() => props.onShow?.(...shown));
       effect(() => {
         const nextItems = readItems(props);
-        untrack(() => spliceItems(listId, items, nextItems, props.isStop));
+        const hasChanged = untrack(() => spliceItems(listId, items, nextItems, props.isStop));
         items = nextItems;
+        // If they changed, `onShowItems` comes next.
+        if (!hasChanged) onShow();
       });
       handlers.set(listId, {
-        onShowItems: ([start, end]) => showItems(items.slice(start, end), start),
+        onShowItems(range) {
+          shown = range;
+          const [start, end] = range;
+          showItems(items.slice(start, end), start);
+          onShow();
+        },
       });
       return [listId];
     }
