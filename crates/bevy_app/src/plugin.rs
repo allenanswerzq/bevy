@@ -83,6 +83,12 @@ pub trait Plugin: Any + Send + Sync {
         core::any::type_name::<Self>()
     }
 
+    /// What the plugin does, in one short sentence. Tools that list plugins show it next to the
+    /// [`name`](Plugin::name). It is empty by default.
+    fn description(&self) -> &str {
+        ""
+    }
+
     /// If the plugin can be meaningfully instantiated several times in an [`App`],
     /// override this method to return `false`.
     fn is_unique(&self) -> bool {
