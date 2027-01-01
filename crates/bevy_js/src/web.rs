@@ -43,6 +43,7 @@ const WEB_PLATFORM_JS: &str = include_str!("js/web_platform.js");
 /// event loop and input dispatch without exposing internal hooks on `globalThis`.
 struct JsWebHooks {
     tick: Persistent<Function<'static>>,
+    has_timers: Persistent<Function<'static>>,
     dispatch_event: Persistent<Function<'static>>,
 }
 
@@ -87,6 +88,19 @@ impl JsWebExtension {
             tick_fn
                 .restore(ctx)?
                 .call::<_, ()>((width, height, f64::from(scale_factor), now_ms))
+        })
+    }
+
+    /// Returns `true` while a timer or `requestAnimationFrame` callback has yet to run in a
+    /// [`JsRuntime`].
+    pub fn has_timers(runtime: &JsRuntime) -> JsResult<bool> {
+        let Some(has_timers_fn) =
+            runtime.with_extension_data::<JsWebHooks, _>(|hooks| hooks.has_timers.clone())
+        else {
+            return Ok(false);
+        };
+        runtime.with_ctx(runtime.settings().step_time_limit, |ctx| {
+            has_timers_fn.restore(ctx)?.call(())
         })
     }
 
@@ -200,10 +214,12 @@ impl JsExtension for JsWebExtension {
         let init: Function<'js> = ctx.eval(WEB_PLATFORM_JS)?;
         let hooks: Object<'js> = init.call((read_asset, decode_image))?;
         let tick: Function<'js> = hooks.get("tick")?;
+        let has_timers: Function<'js> = hooks.get("hasTimers")?;
         let dispatch_event: Function<'js> = hooks.get("dispatchEvent")?;
 
         data.insert(JsWebHooks {
             tick: Persistent::save(ctx, tick),
+            has_timers: Persistent::save(ctx, has_timers),
             dispatch_event: Persistent::save(ctx, dispatch_event),
         });
         Ok(())

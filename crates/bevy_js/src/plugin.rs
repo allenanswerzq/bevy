@@ -190,6 +190,14 @@ impl JsRuntimes {
         self.modules.values().any(|loaded| loaded.has_update)
     }
 
+    /// Returns `true` when the module of `entity` exports an `update(dt)` function.
+    #[must_use]
+    pub fn has_update(&self, entity: Entity) -> bool {
+        self.modules
+            .get(&entity)
+            .is_some_and(|loaded| loaded.has_update)
+    }
+
     /// Calls `unload()` on every loaded module and drops all runtimes.
     pub fn unload_all(&mut self) {
         let entries: Vec<LoadedModule> = self.modules.drain().map(|(_, loaded)| loaded).collect();

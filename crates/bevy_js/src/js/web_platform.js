@@ -1,6 +1,6 @@
 // Minimal Web-platform globals for `bevy_js` (`WebPlatformExtension`).
 //
-// Evaluated as `(readAsset, decodeImage) => ({ tick, dispatchEvent })` so no
+// Evaluated as `(readAsset, decodeImage) => ({ tick, hasTimers, dispatchEvent })` so no
 // native bridge functions or host callbacks leak onto `globalThis`.
 // Rendering extensions (Canvas 2D, WebGPU) register context factories on
 // `globalThis.__bevyCanvasContexts[type] = (canvas, options) => ctx`.
@@ -731,5 +731,5 @@
     };
   }
 
-  return { tick, dispatchEvent };
+  return { tick, hasTimers: () => timers.size + rafQueue.size > 0, dispatchEvent };
 })
