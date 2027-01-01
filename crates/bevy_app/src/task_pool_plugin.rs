@@ -30,6 +30,14 @@ pub struct TaskPoolPlugin {
 }
 
 impl Plugin for TaskPoolPlugin {
+    fn name(&self) -> &str {
+        "task_pool"
+    }
+
+    fn description(&self) -> &str {
+        "Starts the threads that run systems and background tasks."
+    }
+
     fn build(&self, _app: &mut App) {
         // Setup the default bevy task pools
         self.task_pool_options.create_default_pools();
