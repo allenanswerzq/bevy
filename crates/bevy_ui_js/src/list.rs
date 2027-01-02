@@ -138,9 +138,12 @@ impl List {
         items.map(|index| self.height(index)).sum()
     }
 
-    /// Returns how far `place` is below the top of the list.
+    /// Returns how far `place` is below the top of the list. If its item is not that high anymore,
+    /// such as after it was loaded, this is where the item ends.
     fn position(&self, place: Place) -> f32 {
-        self.total_height(0..place.index) + place.distance
+        let height = self.heights.get(place.index).copied().flatten();
+        let distance = height.map_or(place.distance, |height| place.distance.min(height));
+        self.total_height(0..place.index) + distance
     }
 
     /// Returns the place that is `position` below the top of the list.
@@ -174,34 +177,44 @@ impl List {
         self.view_start = Place::new(count - shown, 0.0);
     }
 
-    /// Returns the items in the visible part, and as many above and below it as fit into its height.
-    /// These are ready before the user scrolls to them.
+    /// Returns the items in the visible part, and those that are at most its height above or below
+    /// it. These are ready before the user scrolls to them.
     fn items_near_view(&self, view_height: f32) -> Range<usize> {
         let Place {
             index, distance, ..
         } = self.view_start;
+        let count = self.heights.len();
         let items_above = (0..index).rev();
         let above = self.count_until_full(items_above, view_height - distance, Self::height);
         // The visible part must not have an empty space, even if all of its items are low.
-        let items = index..self.heights.len();
-        let shown = self.count_until_full(items, distance + view_height, Self::least_height);
-        let items_below = index + shown..self.heights.len();
-        let below = self.count_until_full(items_below, view_height, Self::height);
+        let shown_height = distance + view_height;
+        let shown = self.count_until_full(index..count, shown_height, Self::least_height);
+        // If the whole list is below the visible part, only some of this space is left for it.
+        let space_below = view_height + shown_height.min(0.0);
+        let below = self.count_until_full(index + shown..count, space_below, Self::height);
         index - above..index + shown + below
     }
 
-    /// Returns how many of `items` it takes to fill `space`.
+    /// Returns how many of `items` it takes to fill `space`. At most one more of them has an
+    /// unknown height than a known one, because a wrong guess could ask for far too many views. Once
+    /// these are there, the next guess is better.
     fn count_until_full(
         &self,
         items: impl Iterator<Item = usize>,
         mut space: f32,
         height: fn(&Self, usize) -> f32,
     ) -> usize {
+        let mut known = 0;
+        let mut unknown = 0;
         items
             .take_while(|&index| {
-                let is_full = space <= 0.0;
+                let is_enough = space <= 0.0 || unknown > known;
                 space -= height(self, index);
-                !is_full
+                match self.heights[index] {
+                    Some(_) => known += 1,
+                    None => unknown += 1,
+                }
+                !is_enough
             })
             .count()
     }

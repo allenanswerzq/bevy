@@ -332,8 +332,6 @@ impl TextPipeline {
         base_rem_size: RemSize,
         default_font_source: &FontSource,
     ) -> Result<TextMeasureInfo, TextError> {
-        const MIN_WIDTH_CONTENT_BOUNDS: TextBounds = TextBounds::new_horizontal(0.0);
-
         computed.needs_rerender = false;
 
         self.update_buffer(
@@ -341,7 +339,7 @@ impl TextPipeline {
             text_spans,
             layout.linebreak,
             layout.justify,
-            MIN_WIDTH_CONTENT_BOUNDS,
+            TextBounds::UNBOUNDED,
             scale_factor,
             computed,
             font_system,
@@ -351,11 +349,18 @@ impl TextPipeline {
             default_font_source,
         )?;
 
-        let layout_buffer = &mut computed.layout;
-        let min_width_content_size = buffer_dimensions(layout_buffer);
+        let max_width_content_size = buffer_dimensions(&computed.layout);
 
-        layout_with_bounds(layout_buffer, TextBounds::UNBOUNDED, layout.justify);
-        let max_width_content_size = buffer_dimensions(layout_buffer);
+        // Every word, or even every letter, gets a line of its own here. A layout never gives back
+        // the memory of its lines, and these take up far more than the text, so only a copy gets
+        // them.
+        let mut narrow_layout = computed.layout.clone();
+        layout_with_bounds(
+            &mut narrow_layout,
+            TextBounds::new_horizontal(0.0),
+            layout.justify,
+        );
+        let min_width_content_size = buffer_dimensions(&narrow_layout);
 
         Ok(TextMeasureInfo {
             min: min_width_content_size,
