@@ -502,7 +502,15 @@ impl JsRuntime {
     /// Classifies a caught `QuickJS` error into [`JsError`].
     fn format_error<'js>(&self, ctx: &Ctx<'js>, caught: CaughtError<'js>) -> JsError {
         if self.time_limit.expired() {
-            return JsError::Timeout(format!("script `{}` exceeded time limit", self.name));
+            let mut message = format!("script `{}` exceeded time limit", self.name);
+            // Shows where the script was at that moment.
+            if let CaughtError::Exception(err) = &caught
+                && let Some(stack) = err.stack()
+            {
+                message.push('\n');
+                message.push_str(stack.trim_end());
+            }
+            return JsError::Timeout(message);
         }
         match caught {
             CaughtError::Error(rquickjs::Error::Allocation) => self.out_of_memory(),
